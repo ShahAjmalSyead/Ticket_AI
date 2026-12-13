@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Support Tickets</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: Arial, sans-serif; margin: 0; background: #f4f6f8; color: #222; }
+    header { background: #1f3a5f; color: #fff; padding: 16px 24px; }
+    header h1 { margin: 0; font-size: 20px; }
+    main { display: grid; grid-template-columns: 340px 1fr; gap: 20px; padding: 20px; }
+    section { background: #fff; border-radius: 8px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    h2 { margin-top: 0; font-size: 17px; }
+    label { display: block; font-size: 13px; margin-top: 10px; color: #555; }
+    input, textarea, select { width: 100%; padding: 8px; margin-top: 4px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px; }
+    textarea { min-height: 80px; resize: vertical; }
+    button { margin-top: 12px; padding: 8px 14px; border: none; border-radius: 4px; background: #1f3a5f; color: #fff; cursor: pointer; font-size: 14px; }
+    button:hover { background: #2c5282; }
+    button.danger { background: #c53030; }
+    button.danger:hover { background: #9b2c2c; }
+    button.secondary { background: #4a5568; }
+    button:disabled { background: #a0aec0; cursor: wait; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid #eee; }
+    tr.clickable { cursor: pointer; }
+    tr.clickable:hover { background: #edf2f7; }
+    tr.selected { background: #bee3f8; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; background: #e2e8f0; font-size: 12px; }
+    .message { margin-top: 10px; padding: 8px; border-radius: 4px; font-size: 14px; display: none; }
+    .message.error { display: block; background: #fed7d7; color: #742a2a; }
+    .message.ok { display: block; background: #c6f6d5; color: #22543d; }
+    .details dl { display: grid; grid-template-columns: 170px 1fr; gap: 6px 12px; font-size: 14px; }
+    .details dt { color: #555; font-weight: bold; }
+    .details dd { margin: 0; white-space: pre-wrap; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; margin-top: 16px; }
+    .actions select { width: auto; margin: 0; }
+    .muted { color: #777; font-size: 14px; }
+    @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header><h1>AI Customer Support Tickets</h1></header>
+
+  <main>
+    <!-- Left column: create a new ticket -->
+    <section>
+      <h2>New ticket</h2>
+      <form id="create-form">
+        <label>Customer name
+          <input name="customer_name" required maxlength="100" />
+        </label>
+        <label>Customer email
+          <input name="customer_email" type="email" required />
+        </label>
+        <label>Subject
+          <input name="subject" required maxlength="200" />
+        </label>
+        <label>Issue description
+          <textarea name="description" required></textarea>
+        </label>
+        <button type="submit">Create ticket</button>
+      </form>
+      <div id="create-message" class="message"></div>
+    </section>
+
+    <!-- Right column: list and details -->
+    <div>
+      <section>
+        <h2>All tickets <button class="secondary" id="refresh-btn" type="button">Refresh</button></h2>
+        <table>
+          <thead>
+            <tr><th>ID</th><th>Customer</th><th>Subject</th><th>Status</th><th>Category</th><th>Priority</th></tr>
+          </thead>
+          <tbody id="ticket-rows"></tbody>
+        </table>
+        <p id="empty-note" class="muted" style="display:none">No tickets yet. Create one on the left.</p>
+        <div id="list-message" class="message"></div>
+      </section>
+
+      <section class="details" id="details" style="margin-top:20px; display:none">
+        <h2 id="details-title"></h2>
+        <dl id="details-body"></dl>
+
+        <div class="actions">
+          <label style="margin:0">Status
+            <select id="status-select">
+              <option>Open</option>
+              <option>In Progress</option>
+              <option>Resolved</option>
+              <option>Closed</option>
+            </select>
+          </label>
+          <button id="save-status-btn" type="button">Save status</button>
+          <button id="analyze-btn" type="button">Analyze with AI</button>
+          <button id="delete-btn" class="danger" type="button">Delete ticket</button>
+        </div>
+        <div id="details-message" class="message"></div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const API = "/api/tickets";
+    let selectedId = null;
+
+    // Escape text before putting it into the page, so user input cannot run as HTML.
+    function esc(value) {
+      if (value === null || value === undefined || value === "") return "—";
+      return String(value).replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[c]);
+    }
+
+    function showMessage(id, text, type) {
+      const el = document.getElementById(id);
+      el.textContent = text;
+      el.className = "message " + type;
+    }
+
+    function clearMessage(id) {
+      const el = document.getElementById(id);
+      el.textContent = "";
+      el.className = "message";
+    }
+
+    // Turns the API error into readable text. FastAPI sends a list of problems for 422 errors.
+    function errorText(data, status) {
+      if (Array.isArray(data.detail)) {
+        return data.detail.map(d => {
+          const field = d.loc ? d.loc[d.loc.length - 1] : "input";
+          return field + ": " + d.msg;
+        }).join("; ");
+      }
+      return data.detail || ("Request failed with status " + status);
+    }
+
+    async function request(method, url, body) {
+      const options = { method, headers: {} };
+      if (body !== undefined) {
+        options.headers["Content-Type"] = "application/json";
+        options.body = JSON.stringify(body);
+      }
+      const res = await fetch(url, options);
+      if (res.status === 204) return null;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(errorText(data, res.status));
+      return data;
+    }
+
+    async function loadTickets() {
+      clearMessage("list-message");
+      try {
+        const tickets = await request("GET", API);
+        renderTable(tickets);
+      } catch (err) {
+        showMessage("list-message", err.message, "error");
+      }
+    }
+
+    function renderTable(tickets) {
+      const rows = document.getElementById("ticket-rows");
+      document.getElementById("empty-note").style.display = tickets.length ? "none" : "block";
+      rows.innerHTML = tickets.map(t => `
+        <tr class="clickable ${t.id === selectedId ? "selected" : ""}" data-id="${t.id}">
+          <td>${esc(t.id)}</td>
+          <td>${esc(t.customer_name)}</td>
+          <td>${esc(t.subject)}</td>
+          <td><span class="badge">${esc(t.status)}</span></td>
+          <td>${esc(t.category)}</td>
+          <td>${esc(t.priority)}</td>
+        </tr>`).join("");
+    }
+
+    async function showDetails(id) {
+      selectedId = id;
+      clearMessage("details-message");
+      try {
+        const t = await request("GET", `${API}/${id}`);
+        renderDetails(t);
+        loadTickets();
+      } catch (err) {
+        showMessage("details-message", err.message, "error");
+      }
+    }
+
+    function renderDetails(t) {
+      document.getElementById("details").style.display = "block";
+      document.getElementById("details-title").textContent = `Ticket #${t.id}: ${t.subject}`;
+      document.getElementById("status-select").value = t.status;
+
+      const fields = [
+        ["Customer", t.customer_name],
+        ["Email", t.customer_email],
+        ["Status", t.status],
+        ["Description", t.description],
+        ["AI category", t.category],
+        ["AI priority", t.priority],
+        ["AI sentiment", t.sentiment],
+        ["AI summary", t.summary],
+        ["Needs human escalation", t.requires_escalation === null ? null : (t.requires_escalation ? "Yes" : "No")],
+        ["Suggested response", t.suggested_response],
+        ["Created", t.created_at],
+      ];
+      document.getElementById("details-body").innerHTML = fields
+        .map(([label, value]) => `<dt>${esc(label)}</dt><dd>${esc(value)}</dd>`)
+        .join("");
+    }
+
+    function setBusy(buttonId, busy, idleText) {
+      const btn = document.getElementById(buttonId);
+      btn.disabled = busy;
+      btn.textContent = busy ? "Please wait..." : idleText;
+    }
+
+    document.getElementById("create-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearMessage("create-message");
+      const form = e.target;
+      const body = Object.fromEntries(new FormData(form).entries());
+      try {
+        const created = await request("POST", API, body);
+        form.reset();
+        showMessage("create-message", `Ticket #${created.id} created.`, "ok");
+        await loadTickets();
+        showDetails(created.id);
+      } catch (err) {
+        showMessage("create-message", err.message, "error");
+      }
+    });
+
+    document.getElementById("ticket-rows").addEventListener("click", (e) => {
+      const row = e.target.closest("tr[data-id]");
+      if (row) showDetails(Number(row.dataset.id));
+    });
+
+    document.getElementById("refresh-btn").addEventListener("click", loadTickets);
+
+    document.getElementById("save-status-btn").addEventListener("click", async () => {
+      if (!selectedId) return;
+      clearMessage("details-message");
+      const status = document.getElementById("status-select").value;
+      try {
+        const t = await request("PATCH", `${API}/${selectedId}`, { status });
+        renderDetails(t);
+        showMessage("details-message", "Status saved.", "ok");
+        loadTickets();
+      } catch (err) {
+        showMessage("details-message", err.message, "error");
+      }
+    });
+
+    document.getElementById("analyze-btn").addEventListener("click", async () => {
+      if (!selectedId) return;
+      clearMessage("details-message");
+      setBusy("analyze-btn", true, "Analyze with AI");
+      try {
+        const t = await request("POST", `${API}/${selectedId}/analyze`);
+        renderDetails(t);
+        showMessage("details-message", "Analysis complete.", "ok");
+        loadTickets();
+      } catch (err) {
+        showMessage("details-message", err.message, "error");
+      } finally {
+        setBusy("analyze-btn", false, "Analyze with AI");
+      }
+    });
+
+    document.getElementById("delete-btn").addEventListener("click", async () => {
+      if (!selectedId) return;
+      if (!confirm(`Delete ticket #${selectedId}? This cannot be undone.`)) return;
+      try {
+        await request("DELETE", `${API}/${selectedId}`);
+        selectedId = null;
+        document.getElementById("details").style.display = "none";
+        loadTickets();
+      } catch (err) {
+        showMessage("details-message", err.message, "error");
+      }
+    });
+
+    loadTickets();
+  </script>
+</body>
+</html>

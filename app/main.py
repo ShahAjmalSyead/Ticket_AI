@@ -1,12 +1,17 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.tickets import router as tickets_router
 from app.core.database import Base, engine
 from app.models import ticket as _ticket_model  # noqa: F401  (registers the Ticket table)
+
+# The web page lives in the project's "frontend" folder, next to "app".
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
 
 @asynccontextmanager
@@ -30,3 +35,6 @@ async def database_error_handler(request: Request, exc: SQLAlchemyError):
 
 
 app.include_router(tickets_router)
+
+# Serve the web page at "/". This is added last, so the /api routes are checked first.
+app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
