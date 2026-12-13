@@ -1,0 +1,31 @@
+from sqlalchemy.orm import Session
+
+from app.models.ticket import Ticket
+
+
+class TicketRepository:
+    """The only class that reads and writes the tickets table."""
+
+    def __init__(self, db: Session):
+        self.db = db
+
+    def add(self, ticket: Ticket) -> Ticket:
+        self.db.add(ticket)
+        self.db.commit()
+        self.db.refresh(ticket)
+        return ticket
+
+    def get_all(self) -> list[Ticket]:
+        return self.db.query(Ticket).order_by(Ticket.id).all()
+
+    def get_by_id(self, ticket_id: int) -> Ticket | None:
+        return self.db.get(Ticket, ticket_id)
+
+    def save(self, ticket: Ticket) -> Ticket:
+        self.db.commit()
+        self.db.refresh(ticket)
+        return ticket
+
+    def delete(self, ticket: Ticket) -> None:
+        self.db.delete(ticket)
+        self.db.commit()
