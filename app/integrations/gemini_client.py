@@ -1,10 +1,13 @@
 import json
+import logging
 
 from google import genai
 from pydantic import ValidationError
 
 from app.core.exceptions import AIProviderError
 from app.integrations.base import AIProvider, TicketAnalysis
+
+logger = logging.getLogger(__name__)
 
 PROMPT_TEMPLATE = """You are a customer support assistant.
 Analyze the support ticket below and reply with ONLY a JSON object with these keys:
@@ -35,7 +38,9 @@ class GeminiProvider(AIProvider):
                 config={"response_mime_type": "application/json"},
             )
         except Exception as exc:
-            # Do not include the exception text: it may contain request details.
+            # The real reason goes to the server terminal, so developers can see it.
+            # The API user gets only the generic message, so nothing sensitive leaks.
+            logger.error("Gemini request failed: %s: %s", type(exc).__name__, exc)
             raise AIProviderError("Gemini request failed") from exc
 
         try:
