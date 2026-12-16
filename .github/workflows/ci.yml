@@ -1,11 +1,13 @@
 name: CI
 
+# Runs every time code is pushed to a branch other than main.
 on:
-  pull_request:
-    branches: [main]
+  push:
+    branches-ignore:
+      - main
 
 permissions:
-  contents: read
+  contents: write
   pull-requests: write
 
 jobs:
@@ -38,14 +40,28 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: gemini-3.5-flash-lite
-          BASE_REF: origin/${{ github.base_ref }}
+          BASE_REF: origin/main
         run: python scripts/ai_review.py
+
+      - name: Find or open the pull request
+        id: pr
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          PR_NUMBER=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number')
+          if [ -z "$PR_NUMBER" ]; then
+            PR_URL=$(gh pr create --base main --head "$BRANCH" --title "Merge $BRANCH into main" --body "Opened automatically by CI.")
+            PR_NUMBER=$(gh pr view "$PR_URL" --json number --jq '.number')
+          fi
+          echo "number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
 
       - name: Post result on the pull request
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
           TESTS_OUTCOME: ${{ steps.tests.outcome }}
           AI_OUTCOME: ${{ steps.ai.outcome }}
         run: |
@@ -64,12 +80,17 @@ jobs:
           } > comment.md
           gh pr comment "$PR_NUMBER" --body-file comment.md
 
-      - name: Block the merge if anything failed
+      - name: Merge if it passed, close if it failed
         if: always()
         env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
           TESTS_OUTCOME: ${{ steps.tests.outcome }}
           AI_OUTCOME: ${{ steps.ai.outcome }}
         run: |
-          if [ "$TESTS_OUTCOME" != "success" ] || [ "$AI_OUTCOME" != "success" ]; then
+          if [ "$TESTS_OUTCOME" = "success" ] && [ "$AI_OUTCOME" = "success" ]; then
+            gh pr merge "$PR_NUMBER" --squash
+          else
+            gh pr close "$PR_NUMBER"
             exit 1
           fi
