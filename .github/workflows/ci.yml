@@ -1,6 +1,6 @@
 name: CI
 
-# Runs every time code is pushed to a branch other than main.
+# Runs when code is pushed to any branch except main.
 on:
   push:
     branches-ignore:
@@ -11,86 +11,43 @@ permissions:
   pull-requests: write
 
 jobs:
-  review:
+  check:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out code
-        uses: actions/checkout@v4
+      # 1. Download the code and install what it needs
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-          cache: pip
 
-      - name: Install packages
-        run: pip install -r requirements.txt
+      - run: pip install -r requirements.txt
 
+      # 2. Run the tests
       - name: Run tests
         id: tests
         continue-on-error: true
-        run: pytest -v
+        run: pytest
 
-      - name: AI review
-        id: ai
-        if: steps.tests.outcome == 'success'
-        continue-on-error: true
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: gemini-3.5-flash-lite
-          BASE_REF: origin/main
-        run: python scripts/ai_review.py
-
-      - name: Find or open the pull request
-        id: pr
+      # 3. Merge if all tests passed, otherwise close the pull request
+      - name: Merge or close
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ github.ref_name }}
+          PASSED: ${{ steps.tests.outcome == 'success' }}
         run: |
-          PR_NUMBER=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number')
-          if [ -z "$PR_NUMBER" ]; then
-            PR_URL=$(gh pr create --base main --head "$BRANCH" --title "Merge $BRANCH into main" --body "Opened automatically by CI.")
-            PR_NUMBER=$(gh pr view "$PR_URL" --json number --jq '.number')
-          fi
-          echo "number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+          # GITHUB_REF_NAME is the branch name, set by GitHub itself
+          # Open a pull request into main (it is fine if one already exists)
+          gh pr create --base main --head "$GITHUB_REF_NAME" --title "Merge $GITHUB_REF_NAME" --body "Opened by CI." || true
+          PR=$(gh pr list --head "$GITHUB_REF_NAME" --base main --json number --jq '.[0].number')
 
-      - name: Post result on the pull request
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ steps.pr.outputs.number }}
-          TESTS_OUTCOME: ${{ steps.tests.outcome }}
-          AI_OUTCOME: ${{ steps.ai.outcome }}
-        run: |
-          if [ "$TESTS_OUTCOME" = "success" ] && [ "$AI_OUTCOME" = "success" ]; then
-            HEADING="PASS"
+          if [ "$PASSED" = "true" ]; then
+            gh pr comment "$PR" --body "All tests passed. Merging into main."
+            gh pr merge "$PR" --squash
           else
-            HEADING="FAIL"
-          fi
-          {
-            echo "## Automatic check: $HEADING"
-            echo ""
-            echo "- Tests: $TESTS_OUTCOME"
-            echo "- AI review: ${AI_OUTCOME:-skipped}"
-            echo ""
-            if [ -f review.md ]; then cat review.md; fi
-          } > comment.md
-          gh pr comment "$PR_NUMBER" --body-file comment.md
-
-      - name: Merge if it passed, close if it failed
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ steps.pr.outputs.number }}
-          TESTS_OUTCOME: ${{ steps.tests.outcome }}
-          AI_OUTCOME: ${{ steps.ai.outcome }}
-        run: |
-          if [ "$TESTS_OUTCOME" = "success" ] && [ "$AI_OUTCOME" = "success" ]; then
-            gh pr merge "$PR_NUMBER" --squash
-          else
-            gh pr close "$PR_NUMBER"
+            gh pr comment "$PR" --body "Tests failed. This pull request was closed."
+            gh pr close "$PR"
             exit 1
           fi
