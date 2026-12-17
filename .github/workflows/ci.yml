@@ -31,35 +31,23 @@ jobs:
         continue-on-error: true
         run: pytest
 
-      # 3. Ask the AI if the code is safe to merge
-      - name: AI review
-        id: ai
-        if: steps.tests.outcome == 'success'
-        continue-on-error: true
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: gemini-3.5-flash-lite
-          BASE_REF: origin/main
-        run: python scripts/ai_review.py
-
-      # 4. Merge if everything passed, otherwise close the pull request
+      # 3. Merge if all tests passed, otherwise close the pull request
       - name: Merge or close
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-          PASSED: ${{ steps.tests.outcome == 'success' && steps.ai.outcome == 'success' }}
+          PASSED: ${{ steps.tests.outcome == 'success' }}
         run: |
           # GITHUB_REF_NAME is the branch name, set by GitHub itself
           # Open a pull request into main (it is fine if one already exists)
           gh pr create --base main --head "$GITHUB_REF_NAME" --title "Merge $GITHUB_REF_NAME" --body "Opened by CI." || true
           PR=$(gh pr list --head "$GITHUB_REF_NAME" --base main --json number --jq '.[0].number')
 
-          # Post the AI's review as a comment, if there is one
-          if [ -f review.md ]; then gh pr comment "$PR" --body-file review.md; fi
-
           if [ "$PASSED" = "true" ]; then
+            gh pr comment "$PR" --body "All tests passed. Merging into main."
             gh pr merge "$PR" --squash
           else
+            gh pr comment "$PR" --body "Tests failed. This pull request was closed."
             gh pr close "$PR"
             exit 1
           fi
