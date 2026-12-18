@@ -1,3 +1,4 @@
+import json
 import os
 
 # Set before the app is imported, so tests never use your real database or API key.
@@ -12,7 +13,7 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from app.api.tickets import get_ai_provider  # noqa: E402
 from app.core.database import Base, get_db  # noqa: E402
-from app.integrations.base import AIProvider, TicketAnalysis  # noqa: E402
+from app.integrations.base import AIProvider, ProviderTurn, TicketAnalysis  # noqa: E402
 from app.main import app  # noqa: E402
 
 test_engine = create_engine(
@@ -24,7 +25,10 @@ TestingSession = sessionmaker(bind=test_engine, autocommit=False, autoflush=Fals
 
 
 class FakeProvider(AIProvider):
-    """Stands in for Gemini. Returns a fixed result, or raises a fixed error."""
+    """Stands in for Gemini or OpenAI. Returns a fixed reply, or raises a fixed error."""
+
+    name = "fake"
+    model = "fake-model"
 
     def __init__(self):
         self.result = TicketAnalysis(
@@ -37,10 +41,10 @@ class FakeProvider(AIProvider):
         )
         self.error: Exception | None = None
 
-    def analyze_ticket(self, subject: str, description: str) -> TicketAnalysis:
+    def chat(self, messages, tools) -> ProviderTurn:
         if self.error is not None:
             raise self.error
-        return self.result
+        return ProviderTurn(text=json.dumps(self.result.model_dump()))
 
 
 @pytest.fixture

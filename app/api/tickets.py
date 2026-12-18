@@ -3,9 +3,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.exceptions import AIProviderError, TicketNotFoundError
+from app.core.exceptions import AIProviderError, ProviderNotConfiguredError, TicketNotFoundError
 from app.integrations.base import AIProvider
-from app.integrations.gemini_client import GeminiProvider
+from app.integrations.factory import build_provider
 from app.repositories.ticket_repository import TicketRepository
 from app.schemas.ticket import TicketCreate, TicketResponse, TicketUpdate
 from app.services.analysis_service import AnalysisService
@@ -19,10 +19,11 @@ def get_ticket_service(db: Session = Depends(get_db)) -> TicketService:
 
 
 def get_ai_provider() -> AIProvider:
-    """Builds the AI provider. Tests replace this with a fake one."""
-    if not settings.gemini_api_key:
-        raise HTTPException(status_code=502, detail="Gemini API key is not configured")
-    return GeminiProvider(settings.gemini_api_key, settings.gemini_model)
+    """Builds the AI provider chosen in the config. Tests replace this with a fake one."""
+    try:
+        return build_provider(settings)
+    except ProviderNotConfiguredError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
 
 
 @router.post("", response_model=TicketResponse, status_code=status.HTTP_201_CREATED)

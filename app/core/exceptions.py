@@ -8,3 +8,7 @@ class TicketNotFoundError(Exception):
 
 class AIProviderError(Exception):
     """Raised when the AI provider fails or returns an unusable response."""
+
+
+class ProviderNotConfiguredError(Exception):
+    """Raised when the chosen AI provider is unknown or missing its API key."""

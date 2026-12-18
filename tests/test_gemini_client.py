@@ -1,30 +1,29 @@
-import json
 from types import SimpleNamespace
 
 import pytest
 
 from app.core.exceptions import AIProviderError
-from app.integrations.base import TicketAnalysis
+from app.integrations.base import ChatMessage, ToolCall, ToolSpec
 from app.integrations.gemini_client import GeminiProvider
 
-VALID_JSON = {
-    "category": "Technical",
-    "priority": "Critical",
-    "sentiment": "Negative",
-    "summary": "The app crashes on login.",
-    "requires_escalation": True,
-    "suggested_response": "Thank you for reporting this. We are looking into it.",
-}
+LOOKUP = ToolSpec(
+    name="lookup_ticket",
+    description="Look up a ticket",
+    parameters={"type": "object", "properties": {"ticket_id": {"type": "integer"}}},
+)
 
 
-def make_provider(text=None, error=None) -> GeminiProvider:
+def make_provider(parts=None, error=None, calls=None) -> GeminiProvider:
     """Builds a real GeminiProvider, but replaces the Gemini call with a fake one."""
-    provider = GeminiProvider(api_key="test-key", model="gemini-2.5-flash")
+    provider = GeminiProvider(api_key="test-key", model="gemini-test")
 
     def fake_generate_content(**kwargs):
+        if calls is not None:
+            calls.append(kwargs)
         if error is not None:
             raise error
-        return SimpleNamespace(text=text)
+        content = SimpleNamespace(parts=parts or [])
+        return SimpleNamespace(candidates=[SimpleNamespace(content=content)])
 
     provider.client = SimpleNamespace(
         models=SimpleNamespace(generate_content=fake_generate_content)
@@ -32,52 +31,64 @@ def make_provider(text=None, error=None) -> GeminiProvider:
     return provider
 
 
-def test_valid_gemini_response_is_parsed():
-    provider = make_provider(text=json.dumps(VALID_JSON))
+def test_text_reply_is_returned():
+    provider = make_provider(parts=[SimpleNamespace(text='{"a": 1}', function_call=None)])
 
-    result = provider.analyze_ticket("Login crash", "The app closes when I log in.")
+    turn = provider.chat([ChatMessage(role="user", content="hi")], [])
 
-    assert isinstance(result, TicketAnalysis)
-    assert result.category == "Technical"
-    assert result.priority == "Critical"
-    assert result.requires_escalation is True
+    assert turn.text == '{"a": 1}'
+    assert turn.tool_calls == []
 
 
-def test_non_json_response_is_rejected():
-    provider = make_provider(text="Sorry, I cannot help with that.")
+def test_function_call_is_returned_as_tool_call():
+    call = SimpleNamespace(name="lookup_ticket", args={"ticket_id": 7}, id=None)
+    provider = make_provider(parts=[SimpleNamespace(text=None, function_call=call)])
 
-    with pytest.raises(AIProviderError, match="invalid response"):
-        provider.analyze_ticket("Subject", "Description")
+    turn = provider.chat([ChatMessage(role="user", content="hi")], [LOOKUP])
 
-
-def test_empty_response_is_rejected():
-    provider = make_provider(text=None)
-
-    with pytest.raises(AIProviderError, match="invalid response"):
-        provider.analyze_ticket("Subject", "Description")
+    assert turn.text is None
+    assert turn.tool_calls == [ToolCall(name="lookup_ticket", arguments={"ticket_id": 7})]
 
 
-def test_unknown_category_is_rejected():
-    bad = {**VALID_JSON, "category": "Shipping"}
-    provider = make_provider(text=json.dumps(bad))
+def test_tools_are_sent_to_gemini():
+    calls: list[dict] = []
+    provider = make_provider(parts=[SimpleNamespace(text="ok", function_call=None)], calls=calls)
 
-    with pytest.raises(AIProviderError, match="invalid response"):
-        provider.analyze_ticket("Subject", "Description")
+    provider.chat([ChatMessage(role="user", content="hi")], [LOOKUP])
 
-
-def test_missing_field_is_rejected():
-    incomplete = {k: v for k, v in VALID_JSON.items() if k != "summary"}
-    provider = make_provider(text=json.dumps(incomplete))
-
-    with pytest.raises(AIProviderError, match="invalid response"):
-        provider.analyze_ticket("Subject", "Description")
+    config = calls[0]["config"]
+    assert config.tools[0].function_declarations[0].name == "lookup_ticket"
 
 
-def test_gemini_request_failure_is_wrapped_and_hides_api_key():
+def test_tool_round_trip_builds_gemini_messages():
+    calls: list[dict] = []
+    provider = make_provider(parts=[SimpleNamespace(text="done", function_call=None)], calls=calls)
+    messages = [
+        ChatMessage(role="user", content="question"),
+        ChatMessage(
+            role="assistant",
+            tool_calls=[ToolCall(name="lookup_ticket", arguments={"ticket_id": 3})],
+        ),
+        ChatMessage(
+            role="tool",
+            content='{"id": 3}',
+            tool_name="lookup_ticket",
+        ),
+    ]
+
+    provider.chat(messages, [LOOKUP])
+
+    contents = calls[0]["contents"]
+    assert [c.role for c in contents] == ["user", "model", "user"]
+    assert contents[1].parts[0].function_call.name == "lookup_ticket"
+    assert contents[2].parts[0].function_response.name == "lookup_ticket"
+
+
+def test_request_failure_is_wrapped_and_hides_api_key():
     provider = make_provider(error=RuntimeError("connection failed for key test-key"))
 
     with pytest.raises(AIProviderError) as info:
-        provider.analyze_ticket("Subject", "Description")
+        provider.chat([ChatMessage(role="user", content="hi")], [])
 
     assert str(info.value) == "Gemini request failed"
     assert "test-key" not in str(info.value)
