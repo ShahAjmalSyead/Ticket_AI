@@ -55,6 +55,13 @@
     .config .row-actions { display: flex; gap: 6px; }
     .config .row-actions button { margin-top: 6px; padding: 4px 10px; font-size: 13px; }
     .badge.active { background: #c6f6d5; color: #22543d; }
+    /* Let columns shrink on small screens; wide tables scroll inside their own box. */
+    main > div { min-width: 0; }
+    .table-wrap { overflow-x: auto; }
+    .upload-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; align-items: end; }
+    .upload-grid label { margin-top: 10px; }
+    td button.danger { margin: 0; padding: 4px 10px; font-size: 13px; }
+    @media (max-width: 800px) { .upload-grid { grid-template-columns: 1fr; } }
     @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -100,6 +107,16 @@
             <option>General</option>
           </select>
         </label>
+        <label>Document type
+          <select name="document_type">
+            <option value="">Any</option>
+            <option>FAQ</option>
+            <option>Troubleshooting</option>
+            <option>Policy</option>
+            <option>Product Doc</option>
+            <option>Resolved Ticket</option>
+          </select>
+        </label>
         <button type="submit" id="search-btn">Search</button>
       </form>
       <div id="search-message" class="message"></div>
@@ -143,12 +160,14 @@
     <div>
       <section>
         <h2>All tickets <button class="secondary" id="refresh-btn" type="button">Refresh</button></h2>
+        <div class="table-wrap">
         <table>
           <thead>
             <tr><th>ID</th><th>Customer</th><th>Subject</th><th>Status</th><th>Category</th><th>Priority</th></tr>
           </thead>
           <tbody id="ticket-rows"></tbody>
         </table>
+        </div>
         <p id="empty-note" class="muted" style="display:none">No tickets yet. Create one on the left.</p>
         <div id="list-message" class="message"></div>
       </section>
@@ -173,6 +192,47 @@
         </div>
         <div id="details-message" class="message"></div>
         <div id="assist-panel"></div>
+      </section>
+
+      <!-- Knowledge base documents (/api/knowledge/documents) -->
+      <section style="margin-top:20px">
+        <h2>Knowledge base documents</h2>
+        <form id="upload-form" class="upload-grid">
+          <label>File (PDF, TXT or Markdown, up to 5 MB)
+            <input name="file" type="file" accept=".pdf,.txt,.md,.markdown" required />
+          </label>
+          <label>Title
+            <input name="title" required maxlength="200" placeholder="e.g. Refund policy" />
+          </label>
+          <label>Document type
+            <select name="document_type">
+              <option>FAQ</option>
+              <option>Troubleshooting</option>
+              <option>Policy</option>
+              <option>Product Doc</option>
+              <option>Resolved Ticket</option>
+            </select>
+          </label>
+          <label>Category
+            <select name="category">
+              <option>Technical</option>
+              <option>Billing</option>
+              <option>Account</option>
+              <option>General</option>
+            </select>
+          </label>
+          <div><button type="submit" id="upload-btn">Upload and index</button></div>
+        </form>
+        <div id="upload-message" class="message"></div>
+        <div class="table-wrap">
+        <table style="margin-top:12px">
+          <thead>
+            <tr><th>Title</th><th>File</th><th>Type</th><th>Category</th><th>Chunks</th><th></th></tr>
+          </thead>
+          <tbody id="document-rows"></tbody>
+        </table>
+        </div>
+        <p id="no-documents" class="muted" style="display:none">No documents yet. Upload one above, or run the seed script to load the sample knowledge base.</p>
       </section>
     </div>
   </main>
@@ -424,6 +484,7 @@
       const data = Object.fromEntries(new FormData(form).entries());
       const body = { query: data.query, top_k: 5 };
       if (data.category) body.category = data.category;
+      if (data.document_type) body.document_type = data.document_type;
       const results = document.getElementById("search-results");
       results.innerHTML = "";
       setBusy("search-btn", true, "Search");
@@ -433,7 +494,7 @@
           showMessage("search-message", "No matching passages found.", "ok");
           return;
         }
-        results.innerHTML = res.results.map((r, i) => `
+        results.innerHTML = `<p class="scores">Searched for: ${esc(res.rewritten_query)}</p>` + res.results.map((r, i) => `
           <div class="result">
             <strong>${i + 1}. ${esc(r.title)}</strong>
             <span class="badge">${esc(r.document_type)}</span>
@@ -532,8 +593,65 @@
       }
     });
 
+    // ---- Knowledge base documents (/api/knowledge/documents) ----
+
+    const DOCS_API = "/api/knowledge/documents";
+
+    async function loadDocuments() {
+      try {
+        const docs = await request("GET", DOCS_API);
+        document.getElementById("no-documents").style.display = docs.length ? "none" : "block";
+        document.getElementById("document-rows").innerHTML = docs.map(d => `
+          <tr>
+            <td>${esc(d.title)}</td>
+            <td>${esc(d.filename)}</td>
+            <td><span class="badge">${esc(d.document_type)}</span></td>
+            <td>${esc(d.category)}</td>
+            <td>${esc(d.chunk_count)}</td>
+            <td><button type="button" class="danger" data-id="${d.id}" data-title="${esc(d.title)}">Delete</button></td>
+          </tr>`).join("");
+      } catch (err) {
+        showMessage("upload-message", err.message, "error");
+      }
+    }
+
+    document.getElementById("upload-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearMessage("upload-message");
+      const form = e.target;
+      setBusy("upload-btn", true, "Upload and index");
+      try {
+        // Sent as multipart form data, not JSON, because it carries a file.
+        const res = await fetch(DOCS_API, { method: "POST", body: new FormData(form) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(errorText(data, res.status));
+        form.reset();
+        showMessage("upload-message", `Indexed "${data.title}" into ${data.chunk_count} chunks.`, "ok");
+        loadDocuments();
+      } catch (err) {
+        showMessage("upload-message", err.message, "error");
+      } finally {
+        setBusy("upload-btn", false, "Upload and index");
+      }
+    });
+
+    document.getElementById("document-rows").addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-id]");
+      if (!btn) return;
+      if (!confirm(`Delete "${btn.dataset.title}" and its chunks from the knowledge base?`)) return;
+      clearMessage("upload-message");
+      try {
+        await request("DELETE", `${DOCS_API}/${btn.dataset.id}`);
+        showMessage("upload-message", "Document deleted.", "ok");
+        loadDocuments();
+      } catch (err) {
+        showMessage("upload-message", err.message, "error");
+      }
+    });
+
     loadTickets();
     loadConfigs();
+    loadDocuments();
   </script>
 </body>
 </html>

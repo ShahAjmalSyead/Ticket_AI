@@ -21,7 +21,7 @@ QUERY_EXPANSIONS: dict[str, list[str]] = {
     "pay": ["payment"],
     "crash": ["error", "app"],
     "discount": ["code", "promo"],
-    "invoice": ["bill", "billing"],
+    "invoic": ["bill", "billing"],
 }
 
 RRF_CONSTANT = 60  # standard constant for reciprocal rank fusion
@@ -65,8 +65,9 @@ def rewrite_query(query: str) -> tuple[list[str], list[str]]:
     expanded = list(base)
     for word in base:
         for extra in QUERY_EXPANSIONS.get(word, []):
+            extra = stem(extra)
             if extra not in expanded:
-                expanded.append(stem(extra))
+                expanded.append(extra)
     return base, expanded
 
 

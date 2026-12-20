@@ -1,8 +1,8 @@
 from app.repositories.knowledge_repository import KnowledgeRepository
 from app.services.cache import MemoryCache
 from app.services.embeddings import LocalHashingEmbedder, cosine_similarity, embed_in_batches
-from app.services.retrieval import HybridRetriever, bm25_scores, rewrite_query
-from app.services.text_processing import tokenize
+from app.services.retrieval import QUERY_EXPANSIONS, HybridRetriever, bm25_scores, rewrite_query
+from app.services.text_processing import stem, tokenize
 
 
 def test_tokenizer_drops_stopwords_and_matches_word_forms():
@@ -20,6 +20,20 @@ def test_query_rewriting_adds_related_words():
     assert "charg" in key_terms
     assert "payment" in expanded and "bill" in expanded  # "billing" is stemmed to "bill"
     assert "payment" not in key_terms  # expansions are not counted as the question's own words
+
+
+def test_query_rewrite_adds_each_word_once():
+    # "charge" expands to "billing", which stems to "bill", already in the question.
+    _, expanded = rewrite_query("charge billing")
+
+    assert len(expanded) == len(set(expanded))
+
+
+def test_every_expansion_key_is_a_stem():
+    # Keys are looked up after stemming, so a key that is not a stem never matches.
+    assert all(stem(key) == key for key in QUERY_EXPANSIONS)
+    _, expanded = rewrite_query("my invoice is wrong")
+    assert "bill" in expanded
 
 
 def test_bm25_ranks_the_document_with_the_term_higher():
