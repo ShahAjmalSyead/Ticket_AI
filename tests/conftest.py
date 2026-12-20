@@ -4,6 +4,9 @@ import os
 # Set before the app is imported, so tests never use your real database or API key.
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["GEMINI_API_KEY"] = "test-key"
+from cryptography.fernet import Fernet  # noqa: E402
+
+os.environ["ENCRYPTION_KEY"] = Fernet.generate_key().decode()  # random, test-only
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

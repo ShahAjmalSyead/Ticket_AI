@@ -3,12 +3,15 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.encryption import EncryptionError
 from app.core.exceptions import AIProviderError, ProviderNotConfiguredError, TicketNotFoundError
 from app.integrations.base import AIProvider
-from app.integrations.factory import build_provider
+from app.integrations.factory import build_provider, create_provider
+from app.repositories.llm_config_repository import LLMConfigRepository
 from app.repositories.ticket_repository import TicketRepository
 from app.schemas.ticket import TicketCreate, TicketResponse, TicketUpdate
 from app.services.analysis_service import AnalysisService
+from app.services.llm_config_service import LLMConfigService
 from app.services.ticket_service import TicketService
 
 router = APIRouter(prefix="/api/tickets", tags=["tickets"])
@@ -18,11 +21,18 @@ def get_ticket_service(db: Session = Depends(get_db)) -> TicketService:
     return TicketService(TicketRepository(db))
 
 
-def get_ai_provider() -> AIProvider:
-    """Builds the AI provider chosen in the config. Tests replace this with a fake one."""
+def get_ai_provider(db: Session = Depends(get_db)) -> AIProvider:
+    """Builds the AI provider: the active saved config if there is one, else the .env settings.
+
+    Tests replace this with a fake one.
+    """
     try:
+        service = LLMConfigService(LLMConfigRepository(db), settings.encryption_key)
+        active = service.get_active()
+        if active is not None:
+            return create_provider(active.provider, service.get_api_key(active), active.model)
         return build_provider(settings)
-    except ProviderNotConfiguredError as exc:
+    except (ProviderNotConfiguredError, EncryptionError) as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 
 

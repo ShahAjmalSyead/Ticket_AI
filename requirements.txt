@@ -7,3 +7,4 @@ email-validator
 google-genai
 pytest
 httpx
+cryptography

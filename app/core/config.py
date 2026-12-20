@@ -9,6 +9,8 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.5-flash-lite"
     openai_api_key: str = ""
     openai_model: str = "gpt-4.1-mini"
+    # Key used to encrypt saved API keys. Keep a backup: lose it and saved keys are unreadable.
+    encryption_key: str = ""
 
     model_config = SettingsConfigDict(env_file=".env")
 
