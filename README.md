@@ -1,26 +1,50 @@
-# AI-Powered Customer Support Ticket System
+# AI-Powered Customer Support Copilot
 
-A FastAPI backend where support agents manage customer tickets. An AI provider (Gemini or OpenAI) analyzes each ticket and returns its category, priority, sentiment, summary, escalation flag, and a suggested reply for an agent to review. The AI never sends replies to customers.
+A FastAPI backend where support agents manage customer tickets. An AI provider (Gemini or OpenAI) analyzes each ticket and drafts a reply, grounded in company documents. Each draft comes with citations, a confidence check, and an escalation recommendation. **The AI never sends anything to a customer.** A support agent reviews and approves every reply.
+
+This is Phase 2 of the project. The Phase 1 ticket APIs and business logic are unchanged. The AI layer now supports multiple providers, a knowledge base with hybrid search, grounded and checked answers, a repeatable evaluation, tracing, and reliability safeguards.
 
 ## Tech stack
 - Python, FastAPI, Pydantic
 - PostgreSQL with SQLAlchemy
 - AI providers: Google Gemini (`google-genai`) and OpenAI (REST via `httpx`)
+- Hybrid retrieval: BM25 keyword search and vector search, fused and reranked (our own code, see below)
+- `pypdf` for PDF text extraction
+- Redis (optional) for a shared cache
 - `cryptography` (Fernet) to encrypt saved API keys
-- Pytest
+- Pytest, with fake providers. The automated tests make no paid API calls.
 
 ## Project structure
 ```
 app/
-  main.py            app entry point
-  api/               URL routes (tickets, llm_config)
-  models/            database tables
-  schemas/           request and response shapes
-  repositories/      database reads and writes
-  services/          business rules (ticket, analysis, llm_service, llm_config_service, support_tools)
-  integrations/      AI providers (gemini_client, openai_client), base interface, factory
-  core/              settings, database connection, encryption, exceptions
-tests/               automated tests (no live AI calls)
+  main.py                 app entry point, routers, error handlers
+  api/                    URL routes: tickets (incl. /assist), llm_config, knowledge (incl. /search),
+                          evaluations, observability (/api/llm/metrics), dependencies (cache, rate limit)
+  models/                 database tables: tickets, llm_config, knowledge (+ embeddings), trace (traces, evaluation runs)
+  schemas/                request and response shapes (assist, search, ticket, knowledge, llm_config)
+  repositories/          database reads and writes
+  services/
+    llm_service.py        ticket analysis prompt, tool-calling loop, structured-output checks
+    grounded_assist_service.py   grounded drafts: retrieval -> prompt -> checks -> citations
+    retrieval.py          query rewriting, BM25, vector ranking, fusion, reranking, caching
+    embeddings.py         embedder interface, offline hashing embedder, batching
+    knowledge_service.py  upload, extract, chunk, embed, index
+    evaluation_service.py RAG evaluation metrics and reports
+    prompts.py            versioned prompts
+    tracing.py, metrics_service.py   per-request traces, token and cost tracking, metrics
+    cache.py, rate_limit.py          cache (memory or Redis), per-client rate limiting
+  integrations/           AI providers (gemini_client, openai_client), base interface, factory,
+                          resilience.py (retries and fallback)
+  core/                   settings, database connection, encryption, exceptions
+knowledge_base/           sample company documents (FAQ, policy, troubleshooting, product, resolved tickets)
+evaluation/
+  datasets/rag_eval.json  evaluation questions, expected sources, expected outcome, reference answers
+  reports/                latest run (latest.md, latest.json)
+  run_evaluation.py       command that runs the evaluation
+scripts/
+  seed_knowledge.py       loads the sample documents into the database
+frontend/                 the Phase 1 web page
+tests/                    automated tests (no live AI calls)
 ```
 
 ## Setup
@@ -41,6 +65,14 @@ tests/               automated tests (no live AI calls)
    python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
    ```
    Keep a backup of this key. If it is lost, saved API keys cannot be decrypted.
+6. Start the server. Tables are created automatically on startup. The new Phase 2 tables are `knowledge_embeddings`, `llm_traces` and `evaluation_runs`.
+   ```powershell
+   uvicorn app.main:app --reload
+   ```
+7. Load the sample knowledge base. This is safe to run more than once. It also fills in embeddings for any older chunks:
+   ```powershell
+   python scripts/seed_knowledge.py
+   ```
 
 ## Configuration
 
@@ -51,25 +83,34 @@ tests/               automated tests (no live AI calls)
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Gemini settings |
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | OpenAI settings |
 | `ENCRYPTION_KEY` | Encrypts API keys saved through the `/api/llm` endpoints |
+| `LLM_TIMEOUT_SECONDS` | Maximum wait for one provider call (default 30) |
+| `LLM_MAX_RETRIES` | Retries after a failed provider call (default 2) |
+| `LLM_RETRY_BACKOFF_SECONDS` | Base wait between retries; it doubles each time (default 0.5) |
+| `FALLBACK_LLM_PROVIDER` | Provider to switch to when the main one keeps failing. Empty = none |
+| `RATE_LIMIT_PER_MINUTE` | Requests per minute per client on AI endpoints (default 30) |
+| `REDIS_URL` | If set, cache is shared through Redis. If empty, an in-process cache is used |
+| `CACHE_TTL_SECONDS` | How long cached search results are kept (default 300) |
+| `RETRIEVAL_TOP_K` | Number of passages sent to the model per answer (default 4) |
+| `EMBEDDING_BATCH_SIZE` | Chunks embedded per batch when documents are uploaded (default 64) |
+| `LLM_PRICING_JSON` | Prices per million tokens, used for cost estimates. Empty = no cost estimates |
 
 Model names change over time. Check the provider's documentation before you rely on a default.
-
-## Run the server
-```powershell
-uvicorn app.main:app --reload
-```
-Open http://127.0.0.1:8000/docs to try the API. Tables are created automatically on startup.
 
 ## Run the tests
 ```powershell
 pytest -v
 ```
-The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls.
+The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 171 tests, covering every item in the Phase 2 testing requirements.
+
+## Run the evaluation
+```powershell
+python -m evaluation.run_evaluation
+```
+This runs the 13 cases in `evaluation/datasets/rag_eval.json` against the knowledge base and the configured AI provider, then stores the run in the database and writes `evaluation/reports/latest.md` and `latest.json`. It makes one provider call per case. The same run can be started through the API with `POST /api/evaluations/run`.
 
 ## API endpoints
 
 ### Tickets
-
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
 | POST | `/api/tickets` | Create a ticket |
@@ -77,10 +118,25 @@ The tests use an in-memory SQLite database and fake AI providers. They do not us
 | GET | `/api/tickets/{id}` | Get a ticket by ID |
 | PATCH | `/api/tickets/{id}` | Update a ticket |
 | DELETE | `/api/tickets/{id}` | Delete a ticket |
-| POST | `/api/tickets/{id}/analyze` | Analyze a ticket with the active AI provider |
+| POST | `/api/tickets/{id}/analyze` | Classify a ticket with the active AI provider (Phase 1) |
+| POST | `/api/tickets/{id}/assist` | **Draft a grounded reply with citations.** Does not change the ticket |
+| POST | `/api/tickets/{id}/assist/stream` | The same, as server-sent events |
+
+### Knowledge base
+| Method | Endpoint | Purpose |
+|--------|----------|---------|
+| POST | `/api/knowledge/documents` | Upload a PDF, TXT or Markdown file. It is extracted, chunked and embedded |
+| GET | `/api/knowledge/documents` | List documents |
+| DELETE | `/api/knowledge/documents/{id}` | Remove a document and its chunks |
+| POST | `/api/knowledge/search` | Hybrid search. Returns ranked passages with their source document |
+
+### Evaluation and observability
+| Method | Endpoint | Purpose |
+|--------|----------|---------|
+| POST | `/api/evaluations/run` | Run the evaluation dataset and store the result |
+| GET | `/api/llm/metrics` | Requests, errors, latency (average and p95), tokens, estimated cost, cache hit rate, counts by status, model and prompt version |
 
 ### Saved AI configurations
-
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
 | POST | `/api/llm/configurations` | Save a provider, model and API key |
@@ -93,38 +149,195 @@ The tests use an in-memory SQLite database and fake AI providers. They do not us
 
 Only one configuration is active at a time. When none is active, the `.env` settings are used.
 
-### Ticket fields
-`customer_name`, `customer_email`, `subject`, `description`, and `status` (Open, In Progress, Resolved, Closed). Analysis adds `category`, `priority`, `sentiment`, `summary`, `requires_escalation`, and `suggested_response`.
+### Example: draft a grounded reply
+```powershell
+curl -X POST http://127.0.0.1:8000/api/tickets/1/assist -H "Content-Type: application/json" -d "{\"category\": \"Billing\"}"
+```
+Example response (shortened; values are illustrative):
+```json
+{
+  "ticket_id": 1,
+  "status": "answered",
+  "suggested_response": "Please check that your card number, expiry date and security code are correct [S1]. ...",
+  "unverified_draft": null,
+  "category": "Billing",
+  "priority": "High",
+  "sentiment": "Negative",
+  "escalation_recommended": false,
+  "review_reasons": [],
+  "confidence": "high",
+  "citations": [{"source_number": 1, "filename": "troubleshooting_payments.md", "title": "Payments and billing troubleshooting", "excerpt": "..."}],
+  "retrieval": {"rewritten_query": "...", "cache_hit": false, "candidates": 4, "sources_shown_to_model": 2},
+  "prompt_version": "grounded_support@v1",
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "trace_id": 7,
+  "requires_agent_approval": true
+}
+```
 
 ### Error responses
-- `404`: the ticket or configuration does not exist
+- `404`: the ticket, document or configuration does not exist
 - `409`: duplicate configuration name, or trying to delete the active configuration
-- `422`: missing or invalid input
-- `502`: the AI provider failed, returned an invalid response, or is not configured
+- `413` / `415` / `422`: file too large / unsupported type / missing or invalid input
+- `429`: rate limit reached. The `Retry-After` header says how long to wait
+- `502`: the AI provider failed, returned an invalid response, or is not configured (ticket analysis only)
 - `500`: database or encryption-setup error (details are hidden from the client)
 
-## AI provider design
+Assist failures return `200` with `status: "needs_review"` instead, so the agent can answer the ticket by hand.
 
-- `app/integrations/base.py` defines the common interface (`AIProvider.chat`) and the shared message types.
-- `gemini_client.py` and `openai_client.py` only translate messages and call their service.
-- `app/services/llm_service.py` builds the prompt, runs the tool-calling loop (at most 3 tool rounds), and checks the final answer against the `TicketAnalysis` model. Malformed or incomplete output is rejected with a `502`.
-- `app/integrations/factory.py` builds a provider from a name, key and model.
-- The tool `lookup_ticket` lets the AI read another ticket by number. It never returns the customer's name or email.
+## How a grounded reply is produced
 
-### Adding another provider (Anthropic)
+1. **Query rewriting.** The ticket's subject and description are reduced to key words (stopwords removed, word forms matched), then expanded with related words. For example, "charged" also searches for "payment", "billing" and "duplicate". The expansion is rule-based. It does not call an AI model.
+2. **Filters.** Optional `category` and `document_type` limit which documents are searched.
+3. **Keyword ranking.** BM25 scores every chunk for the key words.
+4. **Vector ranking.** The query and every chunk are embedded, and cosine similarity ranks the chunks.
+5. **Fusion.** The two rankings are combined with reciprocal rank fusion, so a chunk that ranks well on either list rises.
+6. **Reranking.** The best 20 candidates are rescored. The score favours chunks that contain more of the ticket's key words and two neighbouring key words in order.
+7. **Evidence check.** A chunk counts as a source only if it contains at least 20% of the key words and at least two of them (or all of them, for a one-word question). If no chunk qualifies, the status is `insufficient_evidence` and no answer is offered.
+8. **Generation.** The model receives the numbered sources (`[S1]`, `[S2]`, ...) and must answer with a JSON object. It also reports whether the sources answer the ticket, whether they conflict, and its confidence.
+9. **Checks.** The reply is verified only if all of these pass:
+   - the JSON matches the schema (one retry if it does not)
+   - the model says the sources answer the ticket
+   - it cites at least one source, and every cited number is a source it was given
+   - the sources do not conflict
+   - confidence is not `low`
 
-Anthropic is a documented extension, not yet implemented. To add it:
-1. Create `app/integrations/anthropic_client.py` with a class that subclasses `AIProvider`, sets `name = "anthropic"`, and implements `chat`.
-2. Add a branch for `"anthropic"` in `create_provider` and `build_provider` in `app/integrations/factory.py`.
-3. Add `"anthropic"` to `ProviderName` in `app/schemas/llm_config.py`.
-4. Add tests with a fake HTTP transport, the same way `tests/test_openai_client.py` does.
+   Otherwise the status is `needs_review`, and the draft appears only in `unverified_draft`, clearly marked as unchecked.
+10. **Trace.** Every step is recorded (see Observability).
 
-The ticket code does not need to change.
+### Status values
+| Status | Meaning | `suggested_response` | `unverified_draft` |
+|---|---|---|---|
+| `answered` | Cited and passed every check | Yes | No |
+| `needs_review` | A draft exists but a check failed (conflict, missing or invented citation, low confidence, invalid output, or the AI service is down) | No | Only if the model returned a draft |
+| `insufficient_evidence` | The knowledge base does not answer the ticket | No (a fixed "please review manually" message) | No |
 
-## Library choices
+`escalation_recommended` is `true` for every status except `answered`, and also when the model says so or the priority is `Critical`.
 
-- **Pydantic** validates every structured AI answer. We did not use a separate output parser.
-- **httpx** calls OpenAI directly. This avoids another SDK, since `httpx` was already a dependency.
-- **cryptography (Fernet)** encrypts saved API keys.
-- **Planned:** PostgreSQL with pgvector for vector search, Gemini embeddings, and our own metrics code for evaluation.
-- **Not used:** LangChain and Langfuse. The application's own code is small enough to be clearer than an extra framework, and tracing is stored in our database. Redis is planned only if Docker is available.
+### Prompt versions
+Prompts live in `app/services/prompts.py`, keyed by version (`grounded_support` has `v1`). Each answer and trace records the version used (for example `grounded_support@v1`). To change the wording, add a `v2` and point `ACTIVE_VERSIONS` at it. The old version stays available to compare against.
+
+## Knowledge base
+
+- Upload PDF, TXT (UTF-8) or Markdown files. Files over 5 MB and password-protected PDFs are refused.
+- Text is split into chunks of up to 800 characters, keeping paragraphs together where possible, with a 100-character overlap.
+- Each chunk is embedded in batches (`EMBEDDING_BATCH_SIZE`).
+- The sample knowledge base includes: an FAQ, a refund and cancellation policy, an older 2023 refund update that **deliberately disagrees** with it (used to test conflict handling), a product guide on payment methods, a payments troubleshooting guide, and resolved login and app tickets.
+
+## Caching policy
+
+- **Cached:** retrieval results (the ranked passages for a query, filters and `top_k`). They expire after `CACHE_TTL_SECONDS`.
+- **Invalidated:** every upload or delete changes a knowledge base version number that is part of the cache key. A cached result from before a change can never be returned.
+- **Not cached:** AI replies. A reply depends on the ticket text and the model, and an agent should see a fresh draft. Caching it could also show a stale answer after the knowledge base changes.
+- **Storage:** with `REDIS_URL` set, entries are shared between server processes. Without it, each process has its own cache. Cache failures are logged and the request continues without the cache.
+
+## Evaluation
+
+### What is measured
+| Metric | How it is computed |
+|---|---|
+| Precision@3, Recall@3 | Retrieval only, top 3 chunks. Precision is the share of those chunks from an expected document. Recall is the share of expected documents found |
+| Answer rate | Share of cases where the assistant gave a verified answer |
+| Relevance | Share of the question's key words that the reply mentions |
+| Faithfulness (groundedness) | Share of the reply's key words that appear in the cited sources |
+| Correctness | Word-overlap F1 between the reply and the reference answer |
+| Abstention accuracy | For cases the knowledge base cannot answer: share correctly declined |
+| Escalation accuracy | For cases where sources conflict: share correctly sent to review |
+| Unsupported answers | Verified answers that fail the faithfulness or correctness check |
+
+Each case gets one label: `good`, `weak_retrieval`, `missed_answer`, `unsupported_answer`, `correct_abstention`, or `correct_escalation`.
+
+**Limitations of these metrics.** Relevance, faithfulness and correctness are word-overlap measures. They run offline, free and repeatably. They also undercount an accurate answer that paraphrases the source. The `unsupported_answer` label therefore means "a verified answer with low word overlap", not "a proven wrong answer". Reading the examples in the report is the way to tell which is which. An LLM-as-judge evaluator (for example RAGAS) would be more accurate, but it costs a model call per metric. It is the next step, and the dataset and runner are ready for it.
+
+### Latest run (`evaluation/reports/latest.md`)
+Run on the sample knowledge base with the configured Gemini model, 13 cases:
+
+| Metric | Result |
+|---|---|
+| Precision@3 | 0.57 |
+| Recall@3 | 1.00 |
+| Answer rate | 0.62 (8 of 13) |
+| Relevance | 0.50 |
+| Faithfulness | 0.57 |
+| Correctness (word F1) | 0.55 |
+| Abstention accuracy | 1.00 (3 of 3 unanswerable questions declined) |
+| Escalation accuracy | 1.00 (conflicting refund policy escalated) |
+| Labels | 4 good, 4 unsupported_answer, 1 missed_answer, 1 correct_escalation, 3 correct_abstention |
+
+What the examples show:
+- **Good answer:** "How do I reset my password?" is answered from the FAQ, with the expiry time and the spam-folder step, and cites `faq_orders_and_accounts.md`.
+- **Weak retrieval:** none of the 13 cases missed an expected document within the top 3, so no case has the `weak_retrieval` label. Precision is lower because the top 3 often include chunks from documents that are not expected for that question, such as the payments guide for an order-tracking question.
+- **Unsupported answers:** the four `unsupported_answer` cases are accurate replies that paraphrase the source. Their word overlap is below the threshold, so they are counted as unverified. This is the limitation described above.
+- **Conflicting information:** for "What is the refund window?", the assistant reports that one source says 14 days and the other 30 days, and asks for human review.
+- **Unsupported question:** "Do you give free flights to Paris with every order?" gets `insufficient_evidence` and no invented answer.
+
+The full per-case table is in `evaluation/reports/latest.md`.
+
+## Observability
+
+Every AI request writes one trace to the `llm_traces` table. Each trace contains:
+- **Retrieval:** a fingerprint of the query (not the text), the rewritten query length, cache hit or miss, index version, filters and candidate count
+- **Rerank:** the rerank and coverage scores
+- **Generation:** provider, model, attempt number, and input and output tokens (one span per attempt)
+- **Totals:** latency, status, prompt version, estimated cost, and error type if one occurred
+
+**Traces never store the prompt, the ticket text, or any API key.** A test checks this.
+
+Cost is estimated only for models listed in `LLM_PRICING_JSON`. Add your provider's current prices there. Without them, cost fields stay empty rather than guessed. `GET /api/llm/metrics` totals everything recorded.
+
+## Reliability and guardrails
+
+- **Timeouts:** every Gemini and OpenAI call has a timeout (`LLM_TIMEOUT_SECONDS`).
+- **Retries:** a failed call is retried with a doubling wait, up to `LLM_MAX_RETRIES` times. The total number of calls is bounded.
+- **Fallback:** if the main provider still fails, the call goes to `FALLBACK_LLM_PROVIDER`, using its own key from `.env`. The trace records which provider answered.
+- **Provider failure:** if everything fails, the assist endpoint returns `needs_review` and asks for a manual answer. The ticket endpoints return `502` with a generic message. The real error goes to the server log, not to the client.
+- **Invalid output:** a malformed or incomplete JSON reply is retried once. If it still fails, the status is `needs_review`.
+- **Rate limiting:** AI endpoints allow `RATE_LIMIT_PER_MINUTE` requests per client address. Extra requests get `429` with `Retry-After`.
+- **Streaming:** `/assist/stream` sends the reply word by word, but only after the checks pass. Unverified drafts are not streamed as answers. The stream does not stream model tokens as they are generated.
+- **Batching:** uploaded documents are embedded in batches.
+- **Secrets:** API keys are never logged. Error messages from providers are logged on the server only.
+
+## Changes to Phase 1
+
+- `get_ai_provider` now returns the provider wrapped with retries and fallback. Code that calls the provider directly still works, through `.primary`.
+- Ticket analysis (`/analyze`) is unchanged. Its prompt and output checks are the same.
+- The knowledge base upload now also embeds each chunk. Chunks uploaded before this change are embedded by `scripts/seed_knowledge.py`.
+
+## Design choices and what was not used
+
+- **Embeddings:** the default embedder is local and offline (`LocalHashingEmbedder`). It hashes words and word pairs into a 512-number vector, so it needs no API key and costs nothing. It works well for the sample documents, but it is not a neural model and will miss some paraphrases. A provider embedding model can be added by implementing the same `Embedder` interface.
+- **Vector store:** vectors are stored as JSON in PostgreSQL and searched in memory. This is simple and fast enough for a few thousand chunks. Qdrant or pgvector would be the next step for a larger knowledge base.
+- **Orchestration:** the pipeline is plain Python. A framework such as LangChain was not needed for this flow, and the plain code is easier to test and to check.
+- **Tracing:** traces are stored in our database, not in Langfuse. This keeps the data in-house and needs no extra account. Langfuse could be added by exporting the same trace records.
+- **Evaluation library:** the metrics are our own word-overlap measures, so the evaluation runs offline and can be repeated exactly. RAGAS is the next step, as described above.
+- **Redis:** optional. Without `REDIS_URL` the app uses an in-process cache. The Redis code path is not covered by an automated test, because the tests do not start a Redis server.
+- **Anthropic:** not implemented. The brief allows it as a documented extension. To add it:
+  1. Create `app/integrations/anthropic_client.py` with a class that subclasses `AIProvider`, sets `name = "anthropic"`, and implements `chat`. Map token counts into `ProviderTurn`.
+  2. Add a branch for `"anthropic"` in `create_provider` and `build_provider` in `app/integrations/factory.py`.
+  3. Add `"anthropic"` to `ProviderName` in `app/schemas/llm_config.py`.
+  4. Add tests with a fake HTTP transport, the same way `tests/test_openai_client.py` does.
+
+  The rest of the code does not need to change.
+
+## Demo scenarios
+
+Each required scenario is covered by an automated test, and can be reproduced against a running server with the sample documents loaded.
+
+| Scenario | How to reproduce | Test |
+|---|---|---|
+| 1. Answer found | Create ticket "I cannot process a payment, my card is declined" and call `/assist` | `test_answer_with_citations_is_verified` |
+| 2. Multiple sources | Ticket "I was charged twice and want my money back" | `test_multiple_sources_are_both_cited` |
+| 3. No answer | Ticket "Do you give free flights to Paris?" | `test_no_relevant_knowledge_abstains_and_does_not_invent_an_answer` |
+| 4. Conflicting information | Ask "What is the refund window for a delivered item?" | `test_conflicting_sources_are_flagged_not_chosen`, and the evaluation case `refund-window-conflict` |
+| 5. Provider failure | Set `FALLBACK_LLM_PROVIDER` and break the primary key, or rely on the retry tests | `test_fallback_answers_when_the_primary_keeps_failing`, `test_provider_failure_returns_a_safe_error_without_leaking_details` |
+| 6. Invalid model output | Any malformed JSON reply | `test_malformed_output_is_retried_once_and_then_accepted`, `test_missing_required_fields_are_detected` |
+
+## Known limitations
+- The local embedder is lexical-style, not neural (see Design choices).
+- Vector search is brute force over all chunks, which is fine for a small knowledge base.
+- Streaming sends a verified reply after it is complete, not token by token.
+- Rate limits are per process. With several server processes, use a shared store or a gateway.
+- The Redis cache is not covered by an automated test.
+- The evaluation metrics are word-overlap proxies. Read the examples before drawing conclusions from the scores.
+- The frontend (`frontend/`) has not been updated for the new endpoints.

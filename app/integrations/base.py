@@ -54,6 +54,9 @@ class ProviderTurn:
     text: str | None
     tool_calls: list[ToolCall] = field(default_factory=list)
     provider_data: Any = None
+    # Token counts as reported by the provider. None when the provider does not say.
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 class AIProvider(ABC):

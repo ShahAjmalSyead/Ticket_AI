@@ -10,3 +10,4 @@ httpx
 cryptography
 pypdf
 python-multipart
+redis

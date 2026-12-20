@@ -1,18 +1,30 @@
+import json
+
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
+from app.api.dependencies import enforce_rate_limit, get_cache_dependency, get_embedder
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.encryption import EncryptionError
 from app.core.exceptions import AIProviderError, ProviderNotConfiguredError, TicketNotFoundError
 from app.integrations.base import AIProvider
-from app.integrations.factory import build_provider, create_provider
+from app.integrations.factory import build_provider, create_provider, wrap_with_resilience
+from app.repositories.knowledge_repository import KnowledgeRepository
 from app.repositories.llm_config_repository import LLMConfigRepository
 from app.repositories.ticket_repository import TicketRepository
+from app.repositories.trace_repository import TraceRepository
+from app.schemas.assist import AssistRequest, AssistResponse
 from app.schemas.ticket import TicketCreate, TicketResponse, TicketUpdate
 from app.services.analysis_service import AnalysisService
+from app.services.cache import CacheBackend
+from app.services.embeddings import Embedder
+from app.services.grounded_assist_service import GroundedAssistService
 from app.services.llm_config_service import LLMConfigService
+from app.services.retrieval import HybridRetriever
 from app.services.ticket_service import TicketService
+from app.services.tracing import parse_pricing
 
 router = APIRouter(prefix="/api/tickets", tags=["tickets"])
 
@@ -30,8 +42,12 @@ def get_ai_provider(db: Session = Depends(get_db)) -> AIProvider:
         service = LLMConfigService(LLMConfigRepository(db), settings.encryption_key)
         active = service.get_active()
         if active is not None:
-            return create_provider(active.provider, service.get_api_key(active), active.model)
-        return build_provider(settings)
+            primary = create_provider(
+                active.provider, service.get_api_key(active), active.model, settings.llm_timeout_seconds
+            )
+        else:
+            primary = build_provider(settings)
+        return wrap_with_resilience(primary, settings)
     except (ProviderNotConfiguredError, EncryptionError) as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 
@@ -87,3 +103,94 @@ def analyze_ticket(
         raise HTTPException(status_code=404, detail=str(exc))
     except AIProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
+
+
+def get_grounded_assist(
+    db: Session = Depends(get_db),
+    provider: AIProvider = Depends(get_ai_provider),
+    cache: CacheBackend = Depends(get_cache_dependency),
+    embedder: Embedder = Depends(get_embedder),
+) -> GroundedAssistService:
+    retriever = HybridRetriever(
+        KnowledgeRepository(db), embedder, cache, cache_ttl_seconds=settings.cache_ttl_seconds
+    )
+    return GroundedAssistService(
+        retriever,
+        provider,
+        TraceRepository(db),
+        top_k=settings.retrieval_top_k,
+        pricing=parse_pricing(settings.llm_pricing_json),
+    )
+
+
+def _load_ticket_or_404(db: Session, ticket_id: int):
+    ticket = TicketRepository(db).get_by_id(ticket_id)
+    if ticket is None:
+        raise HTTPException(status_code=404, detail=f"Ticket {ticket_id} not found")
+    return ticket
+
+
+@router.post(
+    "/{ticket_id}/assist",
+    response_model=AssistResponse,
+    dependencies=[Depends(enforce_rate_limit)],
+)
+def assist_ticket(
+    ticket_id: int,
+    body: AssistRequest | None = None,
+    db: Session = Depends(get_db),
+    service: GroundedAssistService = Depends(get_grounded_assist),
+):
+    """Draft a grounded reply from the knowledge base, with citations.
+
+    Nothing is sent to the customer. The support agent reviews the reply first.
+    """
+    ticket = _load_ticket_or_404(db, ticket_id)
+    options = body or AssistRequest()
+    return service.assist(
+        ticket.id,
+        ticket.subject,
+        ticket.description,
+        category=options.category,
+        document_type=options.document_type,
+    )
+
+
+@router.post(
+    "/{ticket_id}/assist/stream",
+    dependencies=[Depends(enforce_rate_limit)],
+)
+def assist_ticket_stream(
+    ticket_id: int,
+    body: AssistRequest | None = None,
+    db: Session = Depends(get_db),
+    service: GroundedAssistService = Depends(get_grounded_assist),
+):
+    """The same as /assist, sent as server-sent events.
+
+    The reply is checked completely before any text is sent, so only a verified
+    reply is streamed word by word. Unverified replies are not streamed as answers.
+    """
+    ticket = _load_ticket_or_404(db, ticket_id)
+    options = body or AssistRequest()
+
+    def events():
+        result = service.assist(
+            ticket.id,
+            ticket.subject,
+            ticket.description,
+            category=options.category,
+            document_type=options.document_type,
+        )
+        yield _sse("status", {"status": result.status, "citations": len(result.citations)})
+        text = result.suggested_response or ""
+        for word in text.split(" "):
+            if word:
+                yield _sse("token", {"text": word + " "})
+        yield _sse("done", json.loads(result.model_dump_json()))
+
+    return StreamingResponse(events(), media_type="text/event-stream")
+
+
+def _sse(event: str, data: dict) -> str:
+    return f"event: {event}\n" f"data: {json.dumps(data)}\n\n"

@@ -14,10 +14,16 @@ OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
 class OpenAIProvider(AIProvider):
     name = "openai"
 
-    def __init__(self, api_key: str, model: str, http_client: httpx.Client | None = None):
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        http_client: httpx.Client | None = None,
+        timeout_seconds: float = 30.0,
+    ):
         self._api_key = api_key  # private, so it is never printed by mistake
         self.model = model
-        self.http = http_client or httpx.Client(timeout=30.0)
+        self.http = http_client or httpx.Client(timeout=timeout_seconds)
 
     def chat(self, messages: list[ChatMessage], tools: list[ToolSpec]) -> ProviderTurn:
         payload: dict = {
@@ -83,6 +89,12 @@ def _to_turn(data: dict) -> ProviderTurn:
             )
             for item in reply.get("tool_calls") or []
         ]
-        return ProviderTurn(text=reply.get("content"), tool_calls=tool_calls)
+        usage = data.get("usage") or {}
+        return ProviderTurn(
+            text=reply.get("content"),
+            tool_calls=tool_calls,
+            input_tokens=usage.get("prompt_tokens"),
+            output_tokens=usage.get("completion_tokens"),
+        )
     except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
         raise AIProviderError("OpenAI returned an invalid response") from exc

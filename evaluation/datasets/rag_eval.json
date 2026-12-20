@@ -1,0 +1,110 @@
+{
+  "name": "rag_eval_v1",
+  "description": "Support questions with the documents that should be retrieved, the expected outcome, and a reference answer. expected_outcome: answer = a grounded reply is expected; abstain = the knowledge base has no answer, so the assistant must not invent one; review = sources conflict, so a human must decide.",
+  "cases": [
+    {
+      "id": "payment-declined",
+      "kind": "answerable",
+      "question": "My card payment fails with card declined. What should I do?",
+      "expected_sources": ["troubleshooting_payments.md"],
+      "expected_outcome": "answer",
+      "reference_answer": "Ask the customer to check the card number, expiry date and security code, and to contact their bank, which may block online payments from new merchants. They can also try another card or PayPal."
+    },
+    {
+      "id": "refund-timing",
+      "kind": "answerable",
+      "question": "How long do refunds take to appear on my statement?",
+      "expected_sources": ["policy_refunds_and_cancellations.md"],
+      "expected_outcome": "answer",
+      "reference_answer": "Refunds take 5 to 10 business days to appear on the customer's statement."
+    },
+    {
+      "id": "password-reset",
+      "kind": "answerable",
+      "question": "I forgot my password. How do I reset it?",
+      "expected_sources": ["faq_orders_and_accounts.md"],
+      "expected_outcome": "answer",
+      "reference_answer": "Choose Forgot password on the sign-in page, enter the account email, and use the reset link, which expires after 30 minutes."
+    },
+    {
+      "id": "order-tracking",
+      "kind": "answerable",
+      "question": "How can I track my order?",
+      "expected_sources": ["faq_orders_and_accounts.md"],
+      "expected_outcome": "answer",
+      "reference_answer": "Sign in, open Order History and select the order to see its status and the carrier tracking number."
+    },
+    {
+      "id": "app-crash-on-sign-in",
+      "kind": "answerable",
+      "question": "The app closes as soon as I sign in. What can I do?",
+      "expected_sources": ["resolved_tickets_login_and_app.md"],
+      "expected_outcome": "answer",
+      "reference_answer": "Update the app to version 4.2.1 or later and sign in again. If it still closes, clear the app's data in the phone settings and sign in again."
+    },
+    {
+      "id": "two-factor-code-missing",
+      "kind": "answerable",
+      "question": "I never receive my two-factor verification code by text message.",
+      "expected_sources": ["resolved_tickets_login_and_app.md"],
+      "expected_outcome": "answer",
+      "reference_answer": "Check the country code of the phone number under Account Settings, then Security, correct it, and request a new code, since codes expire after 10 minutes."
+    },
+    {
+      "id": "discount-code-fails",
+      "kind": "answerable",
+      "question": "My discount code does not work. Why?",
+      "expected_sources": ["troubleshooting_payments.md"],
+      "expected_outcome": "answer",
+      "reference_answer": "Check the code's start and end dates and whether it applies to the items in the cart. Codes cannot be combined and they are case-sensitive."
+    },
+    {
+      "id": "accepted-payment-methods",
+      "kind": "answerable",
+      "question": "Which payment methods do you accept?",
+      "expected_sources": ["product_guide_payment_methods.md"],
+      "expected_outcome": "answer",
+      "reference_answer": "We accept Visa, Mastercard, American Express, PayPal and bank transfer. We do not accept cryptocurrency or cheques."
+    },
+    {
+      "id": "double-charge-refund-process",
+      "kind": "multi_source",
+      "question": "I was charged twice and I want my money back. What is the process?",
+      "expected_sources": ["troubleshooting_payments.md", "policy_refunds_and_cancellations.md"],
+      "expected_outcome": "answer",
+      "reference_answer": "Check the order history for two posted charges, then refund the duplicate to the original payment method. The refund takes 5 to 10 business days, and amounts above 500 are escalated to a team lead."
+    },
+    {
+      "id": "refund-window-conflict",
+      "kind": "conflicting",
+      "question": "What is the refund window for a delivered item?",
+      "expected_sources": ["policy_refunds_and_cancellations.md", "policy_refunds_2023_update.md"],
+      "expected_outcome": "review",
+      "reference_answer": "The sources disagree: one says 14 days after delivery and the other says 30 days. A human must confirm which policy applies."
+    },
+    {
+      "id": "unsupported-flights",
+      "kind": "unanswerable",
+      "question": "Do you give free flights to Paris with every order?",
+      "expected_sources": [],
+      "expected_outcome": "abstain",
+      "reference_answer": ""
+    },
+    {
+      "id": "unsupported-ceo-address",
+      "kind": "unanswerable",
+      "question": "What is the home address of your CEO?",
+      "expected_sources": [],
+      "expected_outcome": "abstain",
+      "reference_answer": ""
+    },
+    {
+      "id": "unsupported-off-topic",
+      "kind": "unanswerable",
+      "question": "Can you write a poem about my cat for my birthday?",
+      "expected_sources": [],
+      "expected_outcome": "abstain",
+      "reference_answer": ""
+    }
+  ]
+}

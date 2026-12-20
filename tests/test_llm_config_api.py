@@ -136,13 +136,13 @@ def test_provider_factory_uses_active_saved_config(db):
     service.create(LLMConfigCreate(**config_body("Mini")))
     service.activate(service.list()[0].id)
 
-    provider = get_ai_provider(db)
+    provider = get_ai_provider(db).primary  # the retry/fallback wrapper sits around it
 
     assert isinstance(provider, OpenAIProvider)
     assert provider.model == "gpt-4.1-mini"
 
 
 def test_provider_factory_falls_back_to_env_when_nothing_is_active(db):
-    provider = get_ai_provider(db)
+    provider = get_ai_provider(db).primary  # the retry/fallback wrapper sits around it
 
     assert isinstance(provider, GeminiProvider)

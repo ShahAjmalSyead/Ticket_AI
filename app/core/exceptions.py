@@ -44,3 +44,11 @@ class InvalidDocumentError(Exception):
 
 class ProviderNotConfiguredError(Exception):
     """Raised when the chosen AI provider is unknown or missing its API key."""
+
+
+class RateLimitExceededError(Exception):
+    """Raised when a client sends more requests than the limit allows."""
+
+    def __init__(self, retry_after_seconds: int):
+        self.retry_after_seconds = retry_after_seconds
+        super().__init__(f"Too many requests. Try again in {retry_after_seconds} seconds.")

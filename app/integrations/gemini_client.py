@@ -12,8 +12,12 @@ logger = logging.getLogger(__name__)
 class GeminiProvider(AIProvider):
     name = "gemini"
 
-    def __init__(self, api_key: str, model: str):
-        self.client = genai.Client(api_key=api_key)
+    def __init__(self, api_key: str, model: str, timeout_seconds: float = 30.0):
+        # The SDK takes its timeout in milliseconds.
+        self.client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(timeout=int(timeout_seconds * 1000)),
+        )
         self.model = model
 
     def chat(self, messages: list[ChatMessage], tools: list[ToolSpec]) -> ProviderTurn:
@@ -91,8 +95,11 @@ def _to_turn(response) -> ProviderTurn:
         for part in parts
         if getattr(part, "function_call", None) is not None
     ]
+    usage = getattr(response, "usage_metadata", None)
     return ProviderTurn(
         text="".join(texts) or None,
         tool_calls=tool_calls,
         provider_data=content,
+        input_tokens=getattr(usage, "prompt_token_count", None),
+        output_tokens=getattr(usage, "candidates_token_count", None),
     )

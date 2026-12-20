@@ -1,8 +1,9 @@
 import json
 import logging
 from collections.abc import Callable
+from typing import TypeVar
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from app.core.exceptions import AIProviderError
 from app.integrations.base import (
@@ -14,6 +15,8 @@ from app.integrations.base import (
 )
 
 logger = logging.getLogger(__name__)
+
+T = TypeVar("T", bound=BaseModel)
 
 # How many times the AI may ask for a tool before we force a final answer.
 MAX_TOOL_ROUNDS = 3
@@ -108,6 +111,15 @@ class TicketAIService:
 
 def parse_analysis(text: str | None, label: str = "AI") -> TicketAnalysis:
     """Turn the AI's text into a checked TicketAnalysis, or raise AIProviderError."""
+    return parse_structured(text, TicketAnalysis, label)
+
+
+def parse_structured(text: str | None, model: type[T], label: str = "AI") -> T:
+    """Parse the AI's text as JSON and check it against a Pydantic model.
+
+    Raises AIProviderError if the text is empty, is not JSON, or is missing or has
+    invalid fields.
+    """
     error_message = f"{label} returned an invalid response"
     if not text:
         raise AIProviderError(error_message)
@@ -121,7 +133,7 @@ def parse_analysis(text: str | None, label: str = "AI") -> TicketAnalysis:
 
     try:
         data = json.loads(cleaned)
-        return TicketAnalysis.model_validate(data)
+        return model.model_validate(data)
     except (json.JSONDecodeError, ValidationError, TypeError) as exc:
         raise AIProviderError(error_message) from exc
 

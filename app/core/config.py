@@ -12,6 +12,28 @@ class Settings(BaseSettings):
     # Key used to encrypt saved API keys. Keep a backup: lose it and saved keys are unreadable.
     encryption_key: str = ""
 
+    # Reliability: how long to wait for a provider, how often to retry it, and which
+    # provider to switch to when it keeps failing ("" means no fallback).
+    llm_timeout_seconds: float = 30.0
+    llm_max_retries: int = 2
+    llm_retry_backoff_seconds: float = 0.5
+    fallback_llm_provider: str = ""
+
+    # Requests per minute allowed per client on the AI endpoints.
+    rate_limit_per_minute: int = 30
+
+    # Caching. Leave REDIS_URL empty to use an in-process cache instead.
+    redis_url: str = ""
+    cache_ttl_seconds: int = 300
+
+    # Retrieval and embeddings.
+    retrieval_top_k: int = 4
+    embedding_batch_size: int = 64
+
+    # Optional cost tracking, e.g. {"gpt-4.1-mini": {"input_per_million": 0.4, "output_per_million": 1.6}}.
+    # Costs are only estimated for models listed here.
+    llm_pricing_json: str = ""
+
     model_config = SettingsConfigDict(env_file=".env")
 
 
