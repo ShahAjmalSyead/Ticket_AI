@@ -8,3 +8,5 @@ google-genai
 pytest
 httpx
 cryptography
+pypdf
+python-multipart

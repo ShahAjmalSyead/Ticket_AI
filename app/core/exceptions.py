@@ -22,5 +22,25 @@ class LLMConfigConflictError(Exception):
     """Raised when a saved configuration cannot be changed as requested (duplicate name, or deleting the active one)."""
 
 
+class KnowledgeDocumentNotFoundError(Exception):
+    """Raised when a knowledge document ID does not exist."""
+
+    def __init__(self, document_id: int):
+        self.document_id = document_id
+        super().__init__(f"Knowledge document {document_id} not found")
+
+
+class UnsupportedFileTypeError(Exception):
+    """Raised when an uploaded file is not PDF, TXT or Markdown."""
+
+
+class FileTooLargeError(Exception):
+    """Raised when an uploaded file is bigger than the allowed size."""
+
+
+class InvalidDocumentError(Exception):
+    """Raised when a file is empty, unreadable, or has no text."""
+
+
 class ProviderNotConfiguredError(Exception):
     """Raised when the chosen AI provider is unknown or missing its API key."""
