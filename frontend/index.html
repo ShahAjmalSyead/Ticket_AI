@@ -50,6 +50,11 @@
     .result { border-bottom: 1px solid #eee; padding: 8px 0; }
     .result .excerpt { color: #555; font-size: 13px; white-space: pre-wrap; margin-top: 4px; }
     .scores { color: #777; font-size: 12px; }
+    .config { border-bottom: 1px solid #eee; padding: 8px 0; font-size: 14px; }
+    .config.active { background: #f0fff4; }
+    .config .row-actions { display: flex; gap: 6px; }
+    .config .row-actions button { margin-top: 6px; padding: 4px 10px; font-size: 13px; }
+    .badge.active { background: #c6f6d5; color: #22543d; }
     @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -57,7 +62,8 @@
   <header><h1>AI Customer Support Tickets</h1></header>
 
   <main>
-    <!-- Left column: create a new ticket -->
+    <!-- Left column: create a ticket, search the knowledge base, AI settings -->
+    <div>
     <section>
       <h2>New ticket</h2>
       <form id="create-form">
@@ -99,6 +105,39 @@
       <div id="search-message" class="message"></div>
       <div id="search-results"></div>
     </section>
+
+    <!-- AI provider settings (saved configurations, /api/llm) -->
+    <section style="margin-top:20px">
+      <h2>AI provider settings</h2>
+      <p class="muted" id="active-note"></p>
+      <div id="config-list"></div>
+      <div id="config-message" class="message"></div>
+
+      <h3 style="font-size:15px; margin:16px 0 0">Add a configuration</h3>
+      <form id="config-form">
+        <label>Name
+          <input name="name" required maxlength="100" placeholder="e.g. Claude production" />
+        </label>
+        <label>Provider
+          <select name="provider" id="config-provider">
+            <option value="anthropic">Anthropic (Claude)</option>
+            <option value="openai">OpenAI</option>
+            <option value="gemini">Gemini</option>
+          </select>
+        </label>
+        <label>Model
+          <input name="model" id="config-model" required maxlength="100" />
+        </label>
+        <label>API key
+          <input name="api_key" type="password" required maxlength="300" autocomplete="off" />
+        </label>
+        <label style="display:flex; gap:6px; align-items:center">
+          <input name="activate" type="checkbox" style="width:auto; margin:0" checked /> Use it now
+        </label>
+        <button type="submit" id="config-save-btn">Save configuration</button>
+      </form>
+    </section>
+    </div>
 
     <!-- Right column: list and details -->
     <div>
@@ -409,7 +448,92 @@
       }
     });
 
+    // ---- AI provider settings (/api/llm/configurations) ----
+
+    const LLM_API = "/api/llm/configurations";
+    const PROVIDER_LABELS = { anthropic: "Anthropic", openai: "OpenAI", gemini: "Gemini" };
+    // Suggested model for each provider; the user can type another one.
+    const DEFAULT_MODELS = {
+      anthropic: "claude-opus-5-5",
+      openai: "gpt-4.1-mini",
+      gemini: "gemini-3.5-flash-lite",
+    };
+
+    const providerSelect = document.getElementById("config-provider");
+    const modelInput = document.getElementById("config-model");
+    function suggestModel() { modelInput.value = DEFAULT_MODELS[providerSelect.value]; }
+    providerSelect.addEventListener("change", suggestModel);
+    suggestModel();
+
+    async function loadConfigs() {
+      try {
+        const configs = await request("GET", LLM_API);
+        renderConfigs(configs);
+      } catch (err) {
+        showMessage("config-message", err.message, "error");
+      }
+    }
+
+    function renderConfigs(configs) {
+      const active = configs.find(c => c.is_active);
+      document.getElementById("active-note").textContent = active
+        ? `In use: ${active.name} (${PROVIDER_LABELS[active.provider] || active.provider}, ${active.model}).`
+        : "No saved configuration is active, so the AI settings in the .env file are used.";
+      document.getElementById("config-list").innerHTML = configs.map(c => `
+        <div class="config ${c.is_active ? "active" : ""}">
+          <strong>${esc(c.name)}</strong>
+          ${c.is_active ? '<span class="badge active">Active</span>' : ""}
+          <div class="muted">${esc(PROVIDER_LABELS[c.provider] || c.provider)} · ${esc(c.model)} · key ${esc(c.api_key_masked)}</div>
+          <div class="row-actions">
+            ${c.is_active ? "" : `<button type="button" data-action="activate" data-id="${c.id}">Use this</button>`}
+            <button type="button" class="danger" data-action="delete" data-id="${c.id}" data-name="${esc(c.name)}">Delete</button>
+          </div>
+        </div>`).join("");
+    }
+
+    document.getElementById("config-list").addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-action]");
+      if (!btn) return;
+      clearMessage("config-message");
+      const id = btn.dataset.id;
+      try {
+        if (btn.dataset.action === "activate") {
+          const c = await request("POST", `${LLM_API}/${id}/activate`);
+          showMessage("config-message", `Now using ${c.name}.`, "ok");
+        } else {
+          if (!confirm(`Delete the configuration "${btn.dataset.name}"? Its saved API key is removed too.`)) return;
+          await request("DELETE", `${LLM_API}/${id}`);
+          showMessage("config-message", "Configuration deleted.", "ok");
+        }
+        loadConfigs();
+      } catch (err) {
+        showMessage("config-message", err.message, "error");
+      }
+    });
+
+    document.getElementById("config-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearMessage("config-message");
+      const form = e.target;
+      const data = Object.fromEntries(new FormData(form).entries());
+      const body = { name: data.name, provider: data.provider, model: data.model, api_key: data.api_key };
+      setBusy("config-save-btn", true, "Save configuration");
+      try {
+        const created = await request("POST", LLM_API, body);
+        if (data.activate) await request("POST", `${LLM_API}/${created.id}/activate`);
+        form.reset();
+        suggestModel();
+        showMessage("config-message", `Saved ${created.name}${data.activate ? " and switched to it" : ""}.`, "ok");
+        loadConfigs();
+      } catch (err) {
+        showMessage("config-message", err.message, "error");
+      } finally {
+        setBusy("config-save-btn", false, "Save configuration");
+      }
+    });
+
     loadTickets();
+    loadConfigs();
   </script>
 </body>
 </html>
