@@ -1,4 +1,5 @@
 from app.core.exceptions import ProviderNotConfiguredError
+from app.integrations.anthropic_client import AnthropicProvider
 from app.integrations.base import AIProvider
 from app.integrations.gemini_client import GeminiProvider
 from app.integrations.openai_client import OpenAIProvider
@@ -12,7 +13,28 @@ def create_provider(name: str, api_key: str, model: str, timeout_seconds: float 
         return GeminiProvider(api_key, model, timeout_seconds=timeout_seconds)
     if name == "openai":
         return OpenAIProvider(api_key, model, timeout_seconds=timeout_seconds)
+    if name == "anthropic":
+        return AnthropicProvider(api_key, model, timeout_seconds=timeout_seconds)
     raise ProviderNotConfiguredError(f"Unknown LLM provider: {name}")
+
+
+# Provider name -> (label, key setting, model setting) in the .env settings.
+PROVIDER_SETTINGS = {
+    "gemini": ("Gemini", "gemini_api_key", "gemini_model"),
+    "openai": ("OpenAI", "openai_api_key", "openai_model"),
+    "anthropic": ("Anthropic", "anthropic_api_key", "anthropic_model"),
+}
+
+
+def _from_settings(name: str, settings, timeout_seconds: float) -> AIProvider:
+    """Build a provider from its key and model in the .env settings."""
+    if name not in PROVIDER_SETTINGS:
+        raise ProviderNotConfiguredError(f"Unknown LLM provider: {name}")
+    label, key_field, model_field = PROVIDER_SETTINGS[name]
+    api_key = getattr(settings, key_field)
+    if not api_key:
+        raise ProviderNotConfiguredError(f"{label} API key is not configured")
+    return create_provider(name, api_key, getattr(settings, model_field), timeout_seconds)
 
 
 def wrap_with_resilience(primary: AIProvider, settings) -> AIProvider:
@@ -23,16 +45,12 @@ def wrap_with_resilience(primary: AIProvider, settings) -> AIProvider:
     fallback = None
     fallback_name = settings.fallback_llm_provider.strip().lower()
     if fallback_name and fallback_name != primary.name:
-        if fallback_name == "gemini" and settings.gemini_api_key:
-            fallback = create_provider(
-                "gemini", settings.gemini_api_key, settings.gemini_model, settings.llm_timeout_seconds
-            )
-        elif fallback_name == "openai" and settings.openai_api_key:
-            fallback = create_provider(
-                "openai", settings.openai_api_key, settings.openai_model, settings.llm_timeout_seconds
-            )
-        else:
-            raise ProviderNotConfiguredError(f"Fallback provider '{fallback_name}' is not configured")
+        try:
+            fallback = _from_settings(fallback_name, settings, settings.llm_timeout_seconds)
+        except ProviderNotConfiguredError as exc:
+            raise ProviderNotConfiguredError(
+                f"Fallback provider '{fallback_name}' is not configured"
+            ) from exc
 
     return ResilientProvider(
         primary,
@@ -45,15 +63,6 @@ def wrap_with_resilience(primary: AIProvider, settings) -> AIProvider:
 def build_provider(settings) -> AIProvider:
     """Pick the AI provider from the .env settings (used when no saved config is active)."""
     name = settings.llm_provider.strip().lower()
-
-    if name == "gemini":
-        if not settings.gemini_api_key:
-            raise ProviderNotConfiguredError("Gemini API key is not configured")
-        return create_provider(name, settings.gemini_api_key, settings.gemini_model)
-
-    if name == "openai":
-        if not settings.openai_api_key:
-            raise ProviderNotConfiguredError("OpenAI API key is not configured")
-        return create_provider(name, settings.openai_api_key, settings.openai_model)
-
-    raise ProviderNotConfiguredError(f"Unknown LLM provider: {settings.llm_provider}")
+    if name not in PROVIDER_SETTINGS:
+        raise ProviderNotConfiguredError(f"Unknown LLM provider: {settings.llm_provider}")
+    return _from_settings(name, settings, settings.llm_timeout_seconds)

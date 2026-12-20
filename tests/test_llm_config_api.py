@@ -54,10 +54,20 @@ def test_duplicate_name_is_rejected(client):
 
 def test_unknown_provider_is_rejected_by_validation(client):
     response = client.post(
-        "/api/llm/configurations", json=config_body(provider="anthropic")
+        "/api/llm/configurations", json=config_body(provider="mistral")
     )
 
     assert response.status_code == 422
+
+
+def test_anthropic_configuration_can_be_saved(client):
+    response = client.post(
+        "/api/llm/configurations",
+        json=config_body(name="Claude", provider="anthropic", model="claude-opus-5-5"),
+    )
+
+    assert response.status_code == 201
+    assert response.json()["provider"] == "anthropic"
 
 
 def test_update_changes_model_and_keeps_key_when_not_sent(client):

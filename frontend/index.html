@@ -36,6 +36,20 @@
     .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; margin-top: 16px; }
     .actions select { width: auto; margin: 0; }
     .muted { color: #777; font-size: 14px; }
+    .assist { margin-top: 16px; border-top: 1px solid #eee; padding-top: 12px; font-size: 14px; }
+    .assist h3 { margin: 0 0 8px; font-size: 15px; }
+    .status-answered { background: #c6f6d5; color: #22543d; }
+    .status-needs_review { background: #feebc8; color: #7b341e; }
+    .status-insufficient_evidence { background: #fed7d7; color: #742a2a; }
+    .reply { white-space: pre-wrap; background: #f7fafc; border: 1px solid #e2e8f0; border-radius: 4px; padding: 10px; margin-top: 8px; }
+    .unverified { border-style: dashed; color: #744210; }
+    .citation { border-left: 3px solid #1f3a5f; padding: 6px 10px; margin-top: 8px; background: #f7fafc; }
+    .citation .excerpt { color: #555; font-size: 13px; margin-top: 4px; white-space: pre-wrap; }
+    .reasons { color: #744210; margin: 6px 0 0 18px; padding: 0; }
+    .approval { font-size: 13px; color: #555; margin-top: 10px; }
+    .result { border-bottom: 1px solid #eee; padding: 8px 0; }
+    .result .excerpt { color: #555; font-size: 13px; white-space: pre-wrap; margin-top: 4px; }
+    .scores { color: #777; font-size: 12px; }
     @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -62,6 +76,28 @@
         <button type="submit">Create ticket</button>
       </form>
       <div id="create-message" class="message"></div>
+    </section>
+
+    <!-- Knowledge base search (used by agents to look things up) -->
+    <section style="margin-top:20px">
+      <h2>Search knowledge base</h2>
+      <form id="search-form">
+        <label>Question or keywords
+          <input name="query" required maxlength="2000" placeholder="e.g. card declined" />
+        </label>
+        <label>Category
+          <select name="category">
+            <option value="">Any</option>
+            <option>Technical</option>
+            <option>Billing</option>
+            <option>Account</option>
+            <option>General</option>
+          </select>
+        </label>
+        <button type="submit" id="search-btn">Search</button>
+      </form>
+      <div id="search-message" class="message"></div>
+      <div id="search-results"></div>
     </section>
 
     <!-- Right column: list and details -->
@@ -93,9 +129,11 @@
           </label>
           <button id="save-status-btn" type="button">Save status</button>
           <button id="analyze-btn" type="button">Analyze with AI</button>
+          <button id="assist-btn" type="button">Draft grounded reply</button>
           <button id="delete-btn" class="danger" type="button">Delete ticket</button>
         </div>
         <div id="details-message" class="message"></div>
+        <div id="assist-panel"></div>
       </section>
     </div>
   </main>
@@ -276,6 +314,98 @@
         loadTickets();
       } catch (err) {
         showMessage("details-message", err.message, "error");
+      }
+    });
+
+    // ---- Grounded reply (POST /api/tickets/{id}/assist) ----
+
+    const STATUS_LABELS = {
+      answered: "Answered with sources",
+      needs_review: "Needs human review",
+      insufficient_evidence: "Not in knowledge base",
+    };
+
+    function renderAssist(a) {
+      const reasons = (a.review_reasons || []).map(r => `<li>${esc(r)}</li>`).join("");
+      const citations = (a.citations || []).map(c => `
+        <div class="citation">
+          <strong>[S${esc(c.source_number)}] ${esc(c.title)}</strong>
+          <div class="muted">${esc(c.filename)}</div>
+          <div class="excerpt">${esc(c.excerpt)}</div>
+        </div>`).join("");
+      let reply = "";
+      if (a.suggested_response) {
+        reply = `<div class="reply">${esc(a.suggested_response)}</div>`;
+      } else if (a.unverified_draft) {
+        reply = `<div class="reply unverified"><strong>Unverified draft. Do not send without checking the sources.</strong>\n\n${esc(a.unverified_draft)}</div>`;
+      }
+      const meta = [
+        ["AI category", a.category],
+        ["AI priority", a.priority],
+        ["AI sentiment", a.sentiment],
+        ["Confidence", a.confidence],
+        ["Escalation recommended", a.escalation_recommended ? "Yes" : "No"],
+      ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+
+      document.getElementById("assist-panel").innerHTML = `
+        <div class="assist">
+          <h3>Suggested reply
+            <span class="badge status-${esc(a.status)}">${esc(STATUS_LABELS[a.status] || a.status)}</span>
+          </h3>
+          ${reply || `<p class="muted">No reply is offered. Please answer this ticket by hand.</p>`}
+          ${reasons ? `<ul class="reasons">${reasons}</ul>` : ""}
+          ${citations ? `<h3 style="margin-top:12px">Sources</h3>${citations}` : ""}
+          <div class="details"><dl style="margin-top:12px">${meta}</dl></div>
+          <p class="approval">Nothing is sent to the customer automatically. Review the reply, edit it if needed, then send it yourself.
+            <span class="muted">Trace #${esc(a.trace_id)} · ${esc(a.provider)} ${esc(a.model)} · ${esc(a.prompt_version)}</span></p>
+        </div>`;
+    }
+
+    document.getElementById("assist-btn").addEventListener("click", async () => {
+      if (!selectedId) return;
+      clearMessage("details-message");
+      document.getElementById("assist-panel").innerHTML = "";
+      setBusy("assist-btn", true, "Draft grounded reply");
+      try {
+        const a = await request("POST", `${API}/${selectedId}/assist`, {});
+        renderAssist(a);
+      } catch (err) {
+        showMessage("details-message", err.message, "error");
+      } finally {
+        setBusy("assist-btn", false, "Draft grounded reply");
+      }
+    });
+
+    // ---- Knowledge base search (POST /api/knowledge/search) ----
+
+    document.getElementById("search-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearMessage("search-message");
+      const form = e.target;
+      const data = Object.fromEntries(new FormData(form).entries());
+      const body = { query: data.query, top_k: 5 };
+      if (data.category) body.category = data.category;
+      const results = document.getElementById("search-results");
+      results.innerHTML = "";
+      setBusy("search-btn", true, "Search");
+      try {
+        const res = await request("POST", "/api/knowledge/search", body);
+        if (!res.results.length) {
+          showMessage("search-message", "No matching passages found.", "ok");
+          return;
+        }
+        results.innerHTML = res.results.map((r, i) => `
+          <div class="result">
+            <strong>${i + 1}. ${esc(r.title)}</strong>
+            <span class="badge">${esc(r.document_type)}</span>
+            <div class="muted">${esc(r.filename)} · ${esc(r.category)}</div>
+            <div class="excerpt">${esc(r.excerpt)}</div>
+            <div class="scores">match ${esc(r.rerank_score.toFixed(2))} · keyword ${esc(r.keyword_score.toFixed(2))} · vector ${esc(r.vector_score.toFixed(2))}</div>
+          </div>`).join("");
+      } catch (err) {
+        showMessage("search-message", err.message, "error");
+      } finally {
+        setBusy("search-btn", false, "Search");
       }
     });
 

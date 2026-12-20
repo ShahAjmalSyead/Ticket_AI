@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-ProviderName = Literal["gemini", "openai"]
+ProviderName = Literal["gemini", "openai", "anthropic"]
 
 
 class LLMConfigCreate(BaseModel):

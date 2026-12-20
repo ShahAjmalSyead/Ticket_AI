@@ -55,3 +55,56 @@ def test_unknown_tool_name_is_rejected(repo):
     result = SupportToolExecutor(repo)("drop_table", {})
 
     assert "error" in result
+
+
+# ---- search_knowledge ----
+
+from app.repositories.knowledge_repository import KnowledgeRepository  # noqa: E402
+from app.services.embeddings import LocalHashingEmbedder  # noqa: E402
+from app.services.retrieval import HybridRetriever  # noqa: E402
+
+
+@pytest.fixture
+def kb_executor(seeded):
+    retriever = HybridRetriever(
+        KnowledgeRepository(seeded.db), LocalHashingEmbedder(), seeded.cache, cache_ttl_seconds=300
+    )
+    return SupportToolExecutor(TicketRepository(seeded.db), retriever)
+
+
+def test_search_knowledge_returns_relevant_passages(kb_executor):
+    result = kb_executor("search_knowledge", {"query": "my card payment was declined"})
+
+    assert result["results"]
+    assert result["results"][0]["filename"] == "troubleshooting_payments.md"
+    assert set(result["results"][0]) == {"title", "filename", "document_type", "category", "excerpt"}
+
+
+def test_search_knowledge_applies_category_filter(kb_executor):
+    result = kb_executor("search_knowledge", {"query": "reset password", "category": "Billing"})
+
+    assert all(item["category"] == "Billing" for item in result["results"])
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [{}, {"query": ""}, {"query": 5}, {"query": "x" * 2001}, {"query": "refund", "category": "Hacking"}],
+)
+def test_search_knowledge_rejects_bad_arguments(kb_executor, arguments):
+    assert "error" in kb_executor("search_knowledge", arguments)
+
+
+def test_search_knowledge_is_unknown_without_a_retriever(repo):
+    assert SupportToolExecutor(repo)("search_knowledge", {"query": "refund"}) == {
+        "error": "Unknown tool: search_knowledge"
+    }
+
+
+def test_analysis_offers_search_tool_only_with_a_retriever(repo):
+    from app.services.analysis_service import AnalysisService
+
+    without = AnalysisService(repo, provider=None)
+    with_kb = AnalysisService(repo, provider=None, retriever=object())
+
+    assert [t.name for t in without.ai.tools] == ["lookup_ticket"]
+    assert [t.name for t in with_kb.ai.tools] == ["lookup_ticket", "search_knowledge"]

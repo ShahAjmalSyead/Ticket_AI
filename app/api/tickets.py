@@ -95,8 +95,13 @@ def analyze_ticket(
     ticket_id: int,
     db: Session = Depends(get_db),
     provider: AIProvider = Depends(get_ai_provider),
+    cache: CacheBackend = Depends(get_cache_dependency),
+    embedder: Embedder = Depends(get_embedder),
 ):
-    service = AnalysisService(TicketRepository(db), provider)
+    retriever = HybridRetriever(
+        KnowledgeRepository(db), embedder, cache, cache_ttl_seconds=settings.cache_ttl_seconds
+    )
+    service = AnalysisService(TicketRepository(db), provider, retriever)
     try:
         return service.analyze_ticket(ticket_id)
     except TicketNotFoundError as exc:

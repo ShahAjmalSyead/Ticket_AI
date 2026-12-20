@@ -1,13 +1,13 @@
 # AI-Powered Customer Support Copilot
 
-A FastAPI backend where support agents manage customer tickets. An AI provider (Gemini or OpenAI) analyzes each ticket and drafts a reply, grounded in company documents. Each draft comes with citations, a confidence check, and an escalation recommendation. **The AI never sends anything to a customer.** A support agent reviews and approves every reply.
+A FastAPI backend where support agents manage customer tickets. An AI provider (Gemini, OpenAI or Anthropic Claude) analyzes each ticket and drafts a reply, grounded in company documents. Each draft comes with citations, a confidence check, and an escalation recommendation. **The AI never sends anything to a customer.** A support agent reviews and approves every reply.
 
 This is Phase 2 of the project. The Phase 1 ticket APIs and business logic are unchanged. The AI layer now supports multiple providers, a knowledge base with hybrid search, grounded and checked answers, a repeatable evaluation, tracing, and reliability safeguards.
 
 ## Tech stack
 - Python, FastAPI, Pydantic
 - PostgreSQL with SQLAlchemy
-- AI providers: Google Gemini (`google-genai`) and OpenAI (REST via `httpx`)
+- AI providers: Google Gemini (`google-genai`), OpenAI (REST via `httpx`) and Anthropic Claude (official `anthropic` SDK)
 - Hybrid retrieval: BM25 keyword search and vector search, fused and reranked (our own code, see below)
 - `pypdf` for PDF text extraction
 - Redis (optional) for a shared cache
@@ -33,7 +33,7 @@ app/
     prompts.py            versioned prompts
     tracing.py, metrics_service.py   per-request traces, token and cost tracking, metrics
     cache.py, rate_limit.py          cache (memory or Redis), per-client rate limiting
-  integrations/           AI providers (gemini_client, openai_client), base interface, factory,
+  integrations/           AI providers (gemini_client, openai_client, anthropic_client), base interface, factory,
                           resilience.py (retries and fallback)
   core/                   settings, database connection, encryption, exceptions
 knowledge_base/           sample company documents (FAQ, policy, troubleshooting, product, resolved tickets)
@@ -79,9 +79,10 @@ tests/                    automated tests (no live AI calls)
 | Setting | Purpose |
 |---------|---------|
 | `DATABASE_URL` | PostgreSQL connection |
-| `LLM_PROVIDER` | `gemini` or `openai`. Used when no saved configuration is active |
+| `LLM_PROVIDER` | `gemini`, `openai` or `anthropic`. Used when no saved configuration is active |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Gemini settings |
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | OpenAI settings |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Anthropic settings (default model `claude-opus-5-5`) |
 | `ENCRYPTION_KEY` | Encrypts API keys saved through the `/api/llm` endpoints |
 | `LLM_TIMEOUT_SECONDS` | Maximum wait for one provider call (default 30) |
 | `LLM_MAX_RETRIES` | Retries after a failed provider call (default 2) |
@@ -100,7 +101,7 @@ Model names change over time. Check the provider's documentation before you rely
 ```powershell
 pytest -v
 ```
-The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 171 tests, covering every item in the Phase 2 testing requirements.
+The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 194 tests, covering every item in the Phase 2 testing requirements.
 
 ## Run the evaluation
 ```powershell
@@ -118,7 +119,7 @@ This runs the 13 cases in `evaluation/datasets/rag_eval.json` against the knowle
 | GET | `/api/tickets/{id}` | Get a ticket by ID |
 | PATCH | `/api/tickets/{id}` | Update a ticket |
 | DELETE | `/api/tickets/{id}` | Delete a ticket |
-| POST | `/api/tickets/{id}/analyze` | Classify a ticket with the active AI provider (Phase 1) |
+| POST | `/api/tickets/{id}/analyze` | Classify a ticket with the active AI provider. The AI can call `lookup_ticket` and `search_knowledge` while it works |
 | POST | `/api/tickets/{id}/assist` | **Draft a grounded reply with citations.** Does not change the ticket |
 | POST | `/api/tickets/{id}/assist/stream` | The same, as server-sent events |
 
@@ -288,7 +289,7 @@ Cost is estimated only for models listed in `LLM_PRICING_JSON`. Add your provide
 
 ## Reliability and guardrails
 
-- **Timeouts:** every Gemini and OpenAI call has a timeout (`LLM_TIMEOUT_SECONDS`).
+- **Timeouts:** every Gemini, OpenAI and Anthropic call has a timeout (`LLM_TIMEOUT_SECONDS`).
 - **Retries:** a failed call is retried with a doubling wait, up to `LLM_MAX_RETRIES` times. The total number of calls is bounded.
 - **Fallback:** if the main provider still fails, the call goes to `FALLBACK_LLM_PROVIDER`, using its own key from `.env`. The trace records which provider answered.
 - **Provider failure:** if everything fails, the assist endpoint returns `needs_review` and asks for a manual answer. The ticket endpoints return `502` with a generic message. The real error goes to the server log, not to the client.
@@ -312,13 +313,7 @@ Cost is estimated only for models listed in `LLM_PRICING_JSON`. Add your provide
 - **Tracing:** traces are stored in our database, not in Langfuse. This keeps the data in-house and needs no extra account. Langfuse could be added by exporting the same trace records.
 - **Evaluation library:** the metrics are our own word-overlap measures, so the evaluation runs offline and can be repeated exactly. RAGAS is the next step, as described above.
 - **Redis:** optional. Without `REDIS_URL` the app uses an in-process cache. The Redis code path is not covered by an automated test, because the tests do not start a Redis server.
-- **Anthropic:** not implemented. The brief allows it as a documented extension. To add it:
-  1. Create `app/integrations/anthropic_client.py` with a class that subclasses `AIProvider`, sets `name = "anthropic"`, and implements `chat`. Map token counts into `ProviderTurn`.
-  2. Add a branch for `"anthropic"` in `create_provider` and `build_provider` in `app/integrations/factory.py`.
-  3. Add `"anthropic"` to `ProviderName` in `app/schemas/llm_config.py`.
-  4. Add tests with a fake HTTP transport, the same way `tests/test_openai_client.py` does.
-
-  The rest of the code does not need to change.
+- **Anthropic:** implemented in `app/integrations/anthropic_client.py` with the official `anthropic` SDK. It sends tools as `input_schema`, groups tool results into one user message, and sends Claude's own reply (including thinking blocks) back unchanged between tool rounds. The SDK's own retries are turned off, because `ResilientProvider` already retries and falls back. Requests turn on Anthropic's server-side fallback (`fallbacks: "default"`), so if Claude declines a request for policy reasons the API retries it on a suitable model in the same call. A final refusal is treated as a provider error. Tests use a fake SDK client (`tests/test_anthropic_client.py`), so they make no paid calls. It has not yet been run against the live API.
 
 ## Demo scenarios
 

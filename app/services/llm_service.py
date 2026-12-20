@@ -31,7 +31,9 @@ Analyze the support ticket below and reply with ONLY a JSON object with these ke
 - suggested_response: a polite reply an agent can review before sending
 
 If the ticket mentions another ticket number, you may use the lookup_ticket tool
-to read that ticket before you answer.
+to read that ticket before you answer. If the search_knowledge tool is available,
+use it to check company policy or known fixes before writing suggested_response,
+and do not promise anything the knowledge base does not support.
 
 Subject: {subject}
 Description: {description}
@@ -138,7 +140,7 @@ def parse_structured(text: str | None, model: type[T], label: str = "AI") -> T:
         raise AIProviderError(error_message) from exc
 
 
-PROVIDER_LABELS = {"gemini": "Gemini", "openai": "OpenAI"}
+PROVIDER_LABELS = {"gemini": "Gemini", "openai": "OpenAI", "anthropic": "Anthropic"}
 
 
 def _label(provider: AIProvider) -> str:
