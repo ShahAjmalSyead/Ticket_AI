@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 
 import httpx
 
@@ -10,6 +11,8 @@ from app.integrations.errors import request_error
 logger = logging.getLogger(__name__)
 
 OPENAI_BASE_URL = "https://api.openai.com/v1"
+# OpenAI lists its "pro" models here too, but they do not work with chat completions.
+_RESPONSES_ONLY = re.compile(r"^(gpt|o)[\w.-]*-pro\b")
 
 
 class OpenAIProvider(AIProvider):
@@ -28,7 +31,8 @@ class OpenAIProvider(AIProvider):
     ):
         self._api_key = api_key  # private, so it is never printed by mistake
         self.model = model
-        self.url = f"{base_url or OPENAI_BASE_URL}/chat/completions"
+        self.base_url = base_url or OPENAI_BASE_URL
+        self.url = f"{self.base_url}/chat/completions"
         self.http = http_client or httpx.Client(timeout=timeout_seconds)
 
     def chat(self, messages: list[ChatMessage], tools: list[ToolSpec]) -> ProviderTurn:
@@ -50,20 +54,38 @@ class OpenAIProvider(AIProvider):
             ]
 
         try:
-            # Local servers may need no key.
-            headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
-            response = self.http.post(self.url, json=payload, headers=headers)
+            response = self._send("POST", self.url, json=payload)
+            if tools and response.status_code == 400 and "reasoning_effort" in response.text:
+                # Some reasoning models only call functions on this API with reasoning turned off.
+                response = self._send("POST", self.url, json={**payload, "reasoning_effort": "none"})
             response.raise_for_status()
             data = response.json()
         except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
-            # Log the error type and status only: the message could echo part of the key.
-            failed = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
-            status = failed.status_code if failed is not None else None
-            details = failed.text if failed is not None else ""
-            logger.error("%s request failed: %s (status %s)", self.label, type(exc).__name__, status)
-            raise request_error(self.label, self.model, exc, status, details) from exc
+            raise self._error(exc, self.model) from exc
 
         return _to_turn(data, self.label)
+
+    def list_models(self) -> list[str]:
+        try:
+            response = self._send("GET", f"{self.base_url}/models")
+            response.raise_for_status()
+            models = sorted(response.json()["data"], key=lambda m: m.get("created") or 0, reverse=True)
+            return [m["id"] for m in models if not _RESPONSES_ONLY.search(m["id"])]
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise self._error(exc, "the model list") from exc
+
+    def _send(self, method: str, url: str, **options) -> httpx.Response:
+        # Local servers may need no key.
+        headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
+        return self.http.request(method, url, headers=headers, **options)
+
+    def _error(self, exc: Exception, model: str) -> AIProviderError:
+        # Log the error type and status only: the message could echo part of the key.
+        failed = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
+        status = failed.status_code if failed is not None else None
+        details = failed.text if failed is not None else ""
+        logger.error("%s request failed: %s (status %s)", self.label, type(exc).__name__, status)
+        return request_error(self.label, model, exc, status, details)
 
 
 def _to_message(message: ChatMessage) -> dict:

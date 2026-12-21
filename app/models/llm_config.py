@@ -32,15 +32,18 @@ class LLMProvider(Base):
     )
 
 
-BUILTIN_PROVIDERS = [("anthropic", "Anthropic (Claude)"), ("openai", "OpenAI"), ("gemini", "Gemini")]
+# The provider types offered in the AI providers form, in this order.
+BUILTIN_PROVIDERS = [
+    {"slug": "openai", "name": "OpenAI", "api_format": "openai", "base_url": None},
+    {"slug": "gemini", "name": "Google Gemini", "api_format": "gemini", "base_url": None},
+    {"slug": "groq", "name": "Groq", "api_format": "openai", "base_url": "https://api.groq.com/openai/v1"},
+    {"slug": "anthropic", "name": "Anthropic Claude", "api_format": "anthropic", "base_url": None},
+]
 
 
 @event.listens_for(LLMProvider.__table__, "after_create")
 def _add_builtin_providers(table, connection, **_):
-    connection.execute(
-        table.insert(),
-        [{"slug": slug, "name": name, "api_format": slug, "is_builtin": True} for slug, name in BUILTIN_PROVIDERS],
-    )
+    connection.execute(table.insert(), [{**provider, "is_builtin": True} for provider in BUILTIN_PROVIDERS])
 
 
 class LLMProviderConfig(Base):

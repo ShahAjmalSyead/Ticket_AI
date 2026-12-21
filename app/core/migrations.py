@@ -1,6 +1,7 @@
 from sqlalchemy import Engine, inspect, text
 
 from app.core.database import Base
+from app.models.llm_config import BUILTIN_PROVIDERS, LLMProvider
 
 CONFIGS = "llm_provider_configs"
 
@@ -9,6 +10,7 @@ def init_database(engine: Engine) -> None:
     """Create missing tables, then upgrade older ones. Safe to run on every start."""
     Base.metadata.create_all(bind=engine)
     _upgrade_llm_configs(engine)
+    _upgrade_builtin_providers(engine)
     # Older traces have no error message or scores, and older tickets no escalation. They stay empty.
     _add_columns(engine, "llm_traces", {"error_message": "TEXT", "scores": "JSON"})
     _add_columns(
@@ -36,6 +38,24 @@ def _upgrade_llm_configs(engine: Engine) -> None:
                 "FOREIGN KEY (provider) REFERENCES llm_providers (slug)"
             )
     _alter(engine, CONFIGS, changes)
+
+
+def _upgrade_builtin_providers(engine: Engine) -> None:
+    """Add built-in providers that are newer than the database, and update the names of the others."""
+    table = LLMProvider.__table__
+    with engine.begin() as connection:
+        saved = {row.slug: row for row in connection.execute(table.select())}
+        for builtin in BUILTIN_PROVIDERS:
+            row = saved.get(builtin["slug"])
+            if any(r.name.lower() == builtin["name"].lower() and r is not row for r in saved.values()):
+                continue  # the user gave this name to a provider of their own, which is left as it is
+            if row is None:
+                connection.execute(table.insert().values(**builtin, is_builtin=True))
+            elif row.is_builtin or row.base_url == builtin["base_url"]:
+                # A provider the user added at the same address becomes the built-in one, with its key and models.
+                connection.execute(
+                    table.update().where(table.c.id == row.id).values(name=builtin["name"], is_builtin=True)
+                )
 
 
 def _add_columns(engine: Engine, table: str, new: dict[str, str]) -> None:

@@ -11,6 +11,7 @@ from app.core.exceptions import (
 )
 from app.integrations.base import AIProvider, ChatMessage
 from app.integrations.factory import create_provider
+from app.integrations.model_catalog import chat_models, starting_models
 from app.models.llm_config import LLMProvider, LLMProviderConfig
 from app.repositories.llm_config_repository import LLMConfigRepository
 from app.schemas.llm_config import (
@@ -143,7 +144,7 @@ class LLMConfigService:
         return self.repo.add_provider(provider, first_model)
 
     def update_provider(self, provider_id: int, data: LLMProviderUpdate) -> LLMProvider:
-        provider = self._provider_by_id(provider_id)
+        provider = self.get_provider(provider_id)
         name = data.name or provider.name
         base_url = provider.base_url if data.base_url is None else data.base_url or None
 
@@ -170,15 +171,30 @@ class LLMConfigService:
         return self.repo.save(provider)
 
     def delete_provider(self, provider_id: int) -> None:
-        provider = self._provider_by_id(provider_id)
+        provider = self.get_provider(provider_id)
         if provider.is_builtin:
             raise LLMConfigConflictError("Built-in providers cannot be deleted")
         if self.repo.get_by_provider(provider.slug):
             raise LLMConfigConflictError("Delete this provider's models first")
         self.repo.delete(provider)
 
-    def provider_to_response(self, provider: LLMProvider, suggested_model: str | None = None) -> dict:
+    def list_models(self, provider: LLMProvider, api_key: str | None, configured: str | None, timeout: float) -> dict:
+        """The models the key can use, read from the provider. Without a working key, the starting list."""
+        key = api_key or self._decrypt(provider.encrypted_api_key)
+        message = None
+        if key:
+            client = self._build(provider, "", None, key, timeout)
+            try:
+                if models := chat_models(client.list_models()):
+                    return {"models": models, "live": True}
+                message = f"{provider.name} returned no chat models for this key."
+            except AIProviderError as exc:
+                message = str(exc)
+        return {"models": starting_models(provider.slug, configured), "live": False, "message": message}
+
+    def provider_to_response(self, provider: LLMProvider, configured_model: str | None = None) -> dict:
         key = self._decrypt(provider.encrypted_api_key)
+        available = starting_models(provider.slug, configured_model)
         return {
             "id": provider.id,
             "slug": provider.slug,
@@ -187,7 +203,8 @@ class LLMConfigService:
             "base_url": provider.base_url,
             "api_key_masked": mask_secret(key) if key else None,
             "is_builtin": provider.is_builtin,
-            "suggested_model": suggested_model,
+            "suggested_model": configured_model or next(iter(available), None),
+            "available_models": available,
             "models": [self.to_response(m) for m in self.repo.get_by_provider(provider.slug)],
         }
 
@@ -324,7 +341,7 @@ class LLMConfigService:
             raise LLMConfigInvalidError(f"Unknown provider: {slug}")
         return provider
 
-    def _provider_by_id(self, provider_id: int) -> LLMProvider:
+    def get_provider(self, provider_id: int) -> LLMProvider:
         provider = self.repo.get_provider(provider_id)
         if provider is None:
             raise LLMProviderNotFoundError(provider_id)

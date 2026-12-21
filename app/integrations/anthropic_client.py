@@ -59,12 +59,21 @@ class AnthropicProvider(AIProvider):
             api = self.client.beta.messages if self.official else self.client.messages
             response = api.create(**request)
         except anthropic.APIError as exc:
-            # Log the error type and status only: the message could echo request content.
-            status = getattr(exc, "status_code", None)
-            logger.error("%s request failed: %s (status %s)", self.label, type(exc).__name__, status)
-            raise request_error(self.label, self.model, exc, status, str(exc)) from exc
+            raise self._error(exc, self.model) from exc
 
         return _to_turn(response, self.label)
+
+    def list_models(self) -> list[str]:
+        try:
+            return [model.id for model in self.client.models.list(limit=100).data]
+        except anthropic.APIError as exc:
+            raise self._error(exc, "the model list") from exc
+
+    def _error(self, exc: Exception, model: str) -> AIProviderError:
+        # Log the error type and status only: the message could echo request content.
+        status = getattr(exc, "status_code", None)
+        logger.error("%s request failed: %s (status %s)", self.label, type(exc).__name__, status)
+        return request_error(self.label, model, exc, status, str(exc))
 
 
 def _to_messages(messages: list[ChatMessage]) -> list[dict]:

@@ -116,7 +116,20 @@ class LLMProviderResponse(BaseModel):
     api_key_masked: str | None
     is_builtin: bool
     suggested_model: str | None
+    available_models: list[str]  # offered before a key is entered
     models: list[LLMConfigResponse]
+
+
+class ModelListRequest(BaseModel):
+    """The key is sent in the body, never in the address. Leave it out to use the provider's saved key."""
+
+    api_key: ApiKey | None = None
+
+
+class ModelListResponse(BaseModel):
+    models: list[str]
+    live: bool  # True: read from the provider with this key. False: the starting list
+    message: str | None = None  # why the provider's own list could not be read
 
 
 class ConnectionTestRequest(BaseModel):

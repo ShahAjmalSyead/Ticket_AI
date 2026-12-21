@@ -60,7 +60,7 @@ class ProviderTurn:
 
 
 class AIProvider(ABC):
-    """Any AI service (Gemini, OpenAI, ...) implements this one method."""
+    """Any AI service (Gemini, OpenAI, ...) implements chat, and list_models to offer its models by name."""
 
     name: str
     model: str
@@ -70,3 +70,7 @@ class AIProvider(ABC):
     def chat(self, messages: list[ChatMessage], tools: list[ToolSpec]) -> ProviderTurn:
         """Send the conversation and return one turn. Raises AIProviderError on failure."""
         ...
+
+    def list_models(self) -> list[str]:
+        """The ids of the models this key can use, newest first if known. Raises AIProviderError on failure."""
+        raise NotImplementedError

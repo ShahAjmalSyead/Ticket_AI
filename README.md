@@ -7,7 +7,7 @@ This is Phase 2 of the project. The Phase 1 ticket APIs and business logic are u
 ## Tech stack
 - Python, FastAPI, Pydantic
 - PostgreSQL with SQLAlchemy
-- AI providers: Google Gemini (`google-genai`), OpenAI (REST via `httpx`) and Anthropic Claude (official `anthropic` SDK). Other services, such as DeepSeek, Groq, Mistral, Together AI and OpenRouter, can be added on the AI providers page
+- AI providers: Google Gemini (`google-genai`), OpenAI and Groq (REST via `httpx`), and Anthropic Claude (official `anthropic` SDK). Other OpenAI-compatible services, such as DeepSeek, Mistral, Together AI and OpenRouter, can be added through the API
 - Hybrid retrieval: BM25 keyword search and vector search, fused and reranked (our own code, see below)
 - `pypdf` for PDF text extraction
 - Redis (optional) for a shared cache
@@ -96,7 +96,7 @@ tests/                    automated tests (no live AI calls)
 | `LLM_MAX_RETRIES` | Retries after a failed provider call (default 2) |
 | `LLM_RETRY_BACKOFF_SECONDS` | Base wait between retries; it doubles each time (default 0.5) |
 | `LLM_RETRY_BUDGET_SECONDS` | No new retry starts after this long (default 45) |
-| `FALLBACK_LLM_PROVIDER` | Provider to switch to when the main one keeps failing. Empty = none. A fallback model chosen on the AI providers page is used first |
+| `FALLBACK_LLM_PROVIDER` | Provider to switch to when the main one keeps failing. Empty = none. A model chosen with **Use as backup** on the AI providers page is used first |
 | `RATE_LIMIT_PER_MINUTE` | Requests per minute per client on AI endpoints (default 30) |
 | `REDIS_URL` | If set (for example `redis://localhost:6379/0`), the cache and the rate limits are shared through Redis. If empty, each server process has its own |
 | `CACHE_TTL_SECONDS` | How long cached search results are kept (default 300) |
@@ -110,7 +110,7 @@ Model names change over time. Check the provider's documentation before you rely
 ```powershell
 pytest -v
 ```
-The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 335 tests, covering every item in the Phase 2 testing requirements.
+The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 353 tests, covering every item in the Phase 2 testing requirements.
 
 ## Run the evaluation
 ```powershell
@@ -188,6 +188,7 @@ To add a page, create the HTML file and its script in `js/pages/`, and add one l
 | POST | `/api/llm/providers` | Add a provider, optionally with its first model |
 | PUT | `/api/llm/providers/{id}` | Change a provider (only the shared API key of a built-in one) |
 | DELETE | `/api/llm/providers/{id}` | Delete a custom provider that has no models left |
+| POST | `/api/llm/providers/{id}/models` | List the chat models an API key can use. The key is not saved |
 | POST | `/api/llm/configurations` | Save a model under a provider |
 | POST | `/api/llm/configurations/test` | Test connection: sends one short message to a saved or unsaved model |
 | GET | `/api/llm/configurations` | List saved configurations (keys masked) |
@@ -201,7 +202,9 @@ To add a page, create the HTML file and its script in `js/pages/`, and add one l
 
 Only one configuration is active at a time. When none is active, the `.env` settings are used.
 
-- **Adding a provider:** choose the API format the service speaks. Most services are OpenAI-compatible: enter the base URL from their documentation, without `/chat/completions`. A service with an API unlike OpenAI's, Anthropic's and Gemini's needs a new client class in `app/integrations/`.
+- **Adding a provider:** on the AI providers page, click **Add New AI Provider**, choose the provider type (OpenAI, Google Gemini, Groq or Anthropic Claude), enter the API key and choose a model. **Save** tests the connection first. If the test fails, you can cancel or save anyway. You can save as many models as you like and switch with **Use this**. Saving a model that is already in the list replaces its key.
+- **The model list:** before a key is entered, the page offers a short list from `app/integrations/model_catalog.py`. With a key, it asks the provider which models that key can use, and leaves out models that cannot answer tickets, such as speech and image models.
+- **Other services:** the page offers the four providers above. Any other OpenAI-compatible service can still be added with `POST /api/llm/providers` (name, `base_url`, `api_key`, `model`), without `/chat/completions` in the base URL. It then appears in the list on the page. A service with an API unlike OpenAI's, Anthropic's and Gemini's needs a new client class in `app/integrations/`.
 - **Keys:** a provider can have one key shared by all its models, and a model can have its own. A saved key is only sent to the address it was saved for, so changing a base URL means entering the key again.
 - **Models:** any model ID can be entered. The model must support tool calling, because ticket analysis uses it. Test connection checks this too.
 - **Access:** the app has no login, so anyone who can open it can change these settings and make the server call an address they enter. Keep it on a trusted network.
@@ -376,7 +379,7 @@ Cost is estimated only for models listed in `LLM_PRICING_JSON`, and each call is
 
 - **Timeouts:** every AI provider call has a timeout (`LLM_TIMEOUT_SECONDS`).
 - **Retries:** a failed call is retried with a doubling wait, up to `LLM_MAX_RETRIES` times. Errors that retrying cannot fix, such as a wrong API key or an unknown model, are not retried. No retry starts after `LLM_RETRY_BUDGET_SECONDS`, so with the default settings one AI step takes about 105 seconds at most: 45, plus one last call of 30, plus the fallback's 30.
-- **Fallback:** if the main model still fails, the call goes to the fallback model chosen on the AI providers page, or else to `FALLBACK_LLM_PROVIDER` with its key from `.env`. The ticket text is then sent to that provider. The trace records which one answered.
+- **Fallback:** if the main model still fails, the call goes to the backup model chosen on the AI providers page, or else to `FALLBACK_LLM_PROVIDER` with its key from `.env`. The ticket text is then sent to that provider. The trace records which one answered.
 - **Provider failure:** if everything fails, the assist endpoint returns `needs_review` and asks for a manual answer. The ticket endpoints return `502` with the cause in plain words (wrong API key, unknown model, no credit, no connection). The provider's own error text is never shown or logged.
 - **Invalid output:** a malformed or incomplete JSON reply is retried once. If it still fails, the status is `needs_review`.
 - **Rate limiting:** routes that call an AI provider, and search, together allow `RATE_LIMIT_PER_MINUTE` requests per client address. Extra requests get `429` with `Retry-After`. With Redis the count is shared between server processes. If Redis fails, each process counts for itself.

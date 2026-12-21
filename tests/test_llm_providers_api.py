@@ -65,8 +65,8 @@ def web(monkeypatch):
 def test_built_in_providers_are_listed_with_a_suggested_model(client):
     providers = client.get("/api/llm/providers").json()
 
-    assert [p["slug"] for p in providers] == ["anthropic", "openai", "gemini"]
-    assert all(p["is_builtin"] and p["suggested_model"] for p in providers)
+    assert [p["name"] for p in providers] == ["OpenAI", "Google Gemini", "Groq", "Anthropic Claude"]
+    assert all(p["is_builtin"] and p["suggested_model"] in p["available_models"] for p in providers)
 
 
 def test_a_custom_provider_is_added_with_its_first_model(client):
@@ -101,7 +101,7 @@ def test_when_the_first_model_is_invalid_the_provider_is_not_saved(client):
     add_model(client, provider="openai", name="Taken", api_key="k")
 
     assert add_provider(client, model_name="Taken").status_code == 409
-    assert len(client.get("/api/llm/providers").json()) == 3
+    assert len(client.get("/api/llm/providers").json()) == 4
 
 
 def test_provider_can_be_renamed_and_keeps_its_models(client):
@@ -236,7 +236,7 @@ def test_connection_test_of_an_unsaved_provider_saves_nothing(client, web):
 
     assert result["ok"] is True
     assert str(web.requests[0].url) == "https://api.groq.com/openai/v1/chat/completions"
-    assert len(client.get("/api/llm/providers").json()) == 3
+    assert len(client.get("/api/llm/providers").json()) == 4
 
 
 @pytest.mark.parametrize(
@@ -282,4 +282,4 @@ def test_an_older_database_is_upgraded_and_keeps_its_rows():
     assert "base_url" in {c["name"] for c in inspect(engine).get_columns("llm_provider_configs")}
     with engine.connect() as connection:
         assert connection.execute(text("SELECT name FROM llm_provider_configs")).scalar() == "Old"
-        assert connection.execute(text("SELECT count(*) FROM llm_providers")).scalar() == 3
+        assert connection.execute(text("SELECT count(*) FROM llm_providers")).scalar() == 4

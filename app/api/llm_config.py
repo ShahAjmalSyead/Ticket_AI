@@ -25,6 +25,8 @@ from app.schemas.llm_config import (
     LLMProviderCreate,
     LLMProviderResponse,
     LLMProviderUpdate,
+    ModelListRequest,
+    ModelListResponse,
 )
 from app.services.llm_config_service import LLMConfigService
 
@@ -85,6 +87,21 @@ def delete_provider(provider_id: int, service: LLMConfigService = Depends(get_ll
     with _http_errors():
         service.delete_provider(provider_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/providers/{provider_id}/models",
+    response_model=ModelListResponse,
+    dependencies=[Depends(enforce_rate_limit)],
+)
+def list_provider_models(
+    provider_id: int, data: ModelListRequest, service: LLMConfigService = Depends(get_llm_config_service)
+):
+    """The chat models an API key can use, asked from the provider. The key is not saved."""
+    with _http_errors():
+        provider = service.get_provider(provider_id)
+        configured = default_model(provider.slug, settings)
+        return service.list_models(provider, data.api_key, configured, settings.llm_timeout_seconds)
 
 
 # ---- Models ----
