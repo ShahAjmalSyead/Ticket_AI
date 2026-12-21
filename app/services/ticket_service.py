@@ -13,8 +13,8 @@ class TicketService:
     def create_ticket(self, data: TicketCreate) -> Ticket:
         return self.repo.add(Ticket(**data.model_dump()))
 
-    def list_tickets(self) -> list[Ticket]:
-        return self.repo.get_all()
+    def list_tickets(self, escalated: bool | None = None) -> list[Ticket]:
+        return self.repo.get_all(escalated)
 
     def get_ticket(self, ticket_id: int) -> Ticket:
         ticket = self.repo.get_by_id(ticket_id)
@@ -28,6 +28,16 @@ class TicketService:
         changes = data.model_dump(exclude_unset=True, exclude_none=True)
         for field, value in changes.items():
             setattr(ticket, field, value)
+        return self.repo.save(ticket)
+
+    def escalate(self, ticket_id: int, reason: str) -> Ticket:
+        ticket = self.get_ticket(ticket_id)
+        ticket.escalate(reason)
+        return self.repo.save(ticket)
+
+    def resolve_escalation(self, ticket_id: int) -> Ticket:
+        ticket = self.get_ticket(ticket_id)
+        ticket.escalated_at = ticket.escalation_reason = None
         return self.repo.save(ticket)
 
     def delete_ticket(self, ticket_id: int) -> None:

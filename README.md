@@ -95,9 +95,10 @@ tests/                    automated tests (no live AI calls)
 | `LLM_TIMEOUT_SECONDS` | Maximum wait for one provider call (default 30) |
 | `LLM_MAX_RETRIES` | Retries after a failed provider call (default 2) |
 | `LLM_RETRY_BACKOFF_SECONDS` | Base wait between retries; it doubles each time (default 0.5) |
-| `FALLBACK_LLM_PROVIDER` | Provider to switch to when the main one keeps failing. Empty = none |
+| `LLM_RETRY_BUDGET_SECONDS` | No new retry starts after this long (default 45) |
+| `FALLBACK_LLM_PROVIDER` | Provider to switch to when the main one keeps failing. Empty = none. A fallback model chosen on the AI providers page is used first |
 | `RATE_LIMIT_PER_MINUTE` | Requests per minute per client on AI endpoints (default 30) |
-| `REDIS_URL` | If set, cache is shared through Redis. If empty, an in-process cache is used |
+| `REDIS_URL` | If set (for example `redis://localhost:6379/0`), the cache and the rate limits are shared through Redis. If empty, each server process has its own |
 | `CACHE_TTL_SECONDS` | How long cached search results are kept (default 300) |
 | `RETRIEVAL_TOP_K` | Number of passages sent to the model per answer (default 4) |
 | `EMBEDDING_BATCH_SIZE` | Chunks embedded per batch when documents are uploaded (default 64) |
@@ -109,7 +110,7 @@ Model names change over time. Check the provider's documentation before you rely
 ```powershell
 pytest -v
 ```
-The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 294 tests, covering every item in the Phase 2 testing requirements.
+The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 321 tests, covering every item in the Phase 2 testing requirements.
 
 ## Run the evaluation
 ```powershell
@@ -153,6 +154,8 @@ To add a page, create the HTML file and its script in `js/pages/`, and add one l
 | PATCH | `/api/tickets/{id}` | Update a ticket |
 | DELETE | `/api/tickets/{id}` | Delete a ticket |
 | POST | `/api/tickets/{id}/analyze` | Classify a ticket with the active AI provider. The AI can call `lookup_ticket` and `search_knowledge` while it works |
+| POST | `/api/tickets/{id}/escalation` | Hand the ticket to a person, with a reason |
+| DELETE | `/api/tickets/{id}/escalation` | Mark the escalation as handled |
 | POST | `/api/tickets/{id}/assist` | **Draft a grounded reply with citations.** Does not change the ticket |
 | POST | `/api/tickets/{id}/assist/stream` | The same, as server-sent events |
 | GET | `/api/tickets/{id}/replies` | Every AI draft for the ticket and its review, newest first |
@@ -192,6 +195,8 @@ To add a page, create the HTML file and its script in `js/pages/`, and add one l
 | PUT | `/api/llm/configurations/{id}` | Change a configuration (send `api_key` only to replace it) |
 | DELETE | `/api/llm/configurations/{id}` | Delete a configuration (not allowed while it is active) |
 | POST | `/api/llm/configurations/{id}/activate` | Make this configuration the active one |
+| POST | `/api/llm/configurations/{id}/fallback` | Use this model when the active one keeps failing |
+| DELETE | `/api/llm/fallback` | Stop using a saved fallback model |
 | GET | `/api/llm/active` | Show the active configuration |
 
 Only one configuration is active at a time. When none is active, the `.env` settings are used.
@@ -255,6 +260,8 @@ Assist failures return `200` with `status: "needs_review"` instead, so the agent
    - it cites at least one source, and every cited number is a source it was given
    - the sources do not conflict
    - confidence is not `low`
+   - every figure in the reply (amount, date, version) appears in a cited source or in the ticket
+   - at least 40% of the reply's key words come from the cited sources
 
    Otherwise the status is `needs_review`, and the draft appears only in `unverified_draft`, clearly marked as unchecked.
 10. **Trace.** Every step is recorded (see Observability).
@@ -267,6 +274,11 @@ Assist failures return `200` with `status: "needs_review"` instead, so the agent
 | `insufficient_evidence` | The knowledge base does not answer the ticket | No (a fixed "please review manually" message) | No |
 
 `escalation_recommended` is `true` for every status except `answered`, and also when the model says so or the priority is `Critical`.
+
+### Human escalation
+A ticket is escalated automatically when a reply is not verified (`needs_review` or `insufficient_evidence`), when the priority is `Critical`, or when the AI asks for a person. An agent can also escalate any ticket on the All tickets page. An escalated ticket shows why, and **Escalated only** (`GET /api/tickets?escalated=true`) lists the tickets that are waiting. It stays there until an agent marks it as handled. The app does not notify anyone.
+
+The first draft from Ticket analysis is not checked against the knowledge base. The pages say so and point to Grounded replies.
 
 ### Agent review
 Every draft is saved as `pending` in `reply_drafts`. A support agent then approves it (after editing it if needed) or rejects it. The original AI draft is kept next to the approved text.
@@ -288,10 +300,16 @@ Prompts live in `app/services/prompts.py`, keyed by version: `ticket_analysis` f
 
 ## Caching policy
 
-- **Cached:** retrieval results (the ranked passages for a query, filters and `top_k`). They expire after `CACHE_TTL_SECONDS`.
-- **Invalidated:** every upload or delete changes a knowledge base version number that is part of the cache key. A cached result from before a change can never be returned.
-- **Not cached:** AI replies. A reply depends on the ticket text and the model, and an agent should see a fresh draft. Caching it could also show a stale answer after the knowledge base changes.
-- **Storage:** with `REDIS_URL` set, entries are shared between server processes. Without it, each process has its own cache. Cache failures are logged and the request continues without the cache.
+| Data | Cached? | Why |
+|---|---|---|
+| Knowledge base search results | Yes, for `CACHE_TTL_SECONDS` | They hold only company documents and can be rebuilt at any time |
+| AI replies and ticket analyses | No | They depend on one customer's ticket, and an agent should get a fresh answer |
+| Ticket text, customer details, API keys | Never | Sensitive. The question itself is only part of a hashed key |
+
+- **After a change:** the cache key includes a knowledge base version that is read from the database. Every upload, delete or new embedding changes it, so an older result is never used, even if the change came from the seed script or Redis was down at the time.
+- **After a code change:** the key also includes the embedder and the stored fields, so results saved by a different version of the app do not match.
+- **Storage:** with `REDIS_URL` set, entries are shared between server processes. Otherwise each process keeps up to 1,000 entries and drops the oldest first.
+- **If Redis fails:** requests continue without it. After a failure, Redis is left alone for 30 seconds so an outage does not slow down every request.
 
 ## Evaluation
 
@@ -309,7 +327,7 @@ Prompts live in `app/services/prompts.py`, keyed by version: `ticket_analysis` f
 
 Relevance, faithfulness and correctness are averaged over the questions the assistant answered. Declined questions are not scored, because a declined question has no answer to score. The answer rate and abstention accuracy cover them.
 
-Each case gets one label: `good`, `weak_retrieval`, `missed_answer`, `unsupported_answer`, `correct_abstention`, or `correct_escalation`.
+Each case gets one label: `good`, `weak_retrieval`, `missed_answer`, `unsupported_answer`, `blocked_unsupported` (the AI made something up and the checks sent it to review), `correct_abstention`, or `correct_escalation`.
 
 **Limitations of these metrics.** Relevance, faithfulness and correctness are word-overlap measures. They run offline, free and repeatably. They also undercount an accurate answer that paraphrases the source. The `unsupported_answer` label therefore means "a verified answer with low word overlap", not "a proven wrong answer". Reading the examples in the report is the way to tell which is which. An LLM-as-judge evaluator (for example RAGAS) would be more accurate, but it costs a model call per metric. It is the next step, and the dataset and runner are ready for it.
 
@@ -354,12 +372,12 @@ Cost is estimated only for models listed in `LLM_PRICING_JSON`, and each call is
 ## Reliability and guardrails
 
 - **Timeouts:** every AI provider call has a timeout (`LLM_TIMEOUT_SECONDS`).
-- **Retries:** a failed call is retried with a doubling wait, up to `LLM_MAX_RETRIES` times. The total number of calls is bounded. Errors that retrying cannot fix, such as a wrong API key or an unknown model, are not retried.
-- **Fallback:** if the main provider still fails, the call goes to `FALLBACK_LLM_PROVIDER`, using its own key from `.env`. The trace records which provider answered.
+- **Retries:** a failed call is retried with a doubling wait, up to `LLM_MAX_RETRIES` times. Errors that retrying cannot fix, such as a wrong API key or an unknown model, are not retried. No retry starts after `LLM_RETRY_BUDGET_SECONDS`, so with the default settings one AI step takes about 105 seconds at most: 45, plus one last call of 30, plus the fallback's 30.
+- **Fallback:** if the main model still fails, the call goes to the fallback model chosen on the AI providers page, or else to `FALLBACK_LLM_PROVIDER` with its key from `.env`. The ticket text is then sent to that provider. The trace records which one answered.
 - **Provider failure:** if everything fails, the assist endpoint returns `needs_review` and asks for a manual answer. The ticket endpoints return `502` with the cause in plain words (wrong API key, unknown model, no credit, no connection). The provider's own error text is never shown or logged.
 - **Invalid output:** a malformed or incomplete JSON reply is retried once. If it still fails, the status is `needs_review`.
-- **Rate limiting:** AI endpoints allow `RATE_LIMIT_PER_MINUTE` requests per client address. Extra requests get `429` with `Retry-After`.
-- **Streaming:** `/assist/stream` sends the reply word by word, but only after the checks pass. Unverified drafts are not streamed as answers. The stream does not stream model tokens as they are generated.
+- **Rate limiting:** routes that call an AI provider, and search, together allow `RATE_LIMIT_PER_MINUTE` requests per client address. Extra requests get `429` with `Retry-After`. With Redis the count is shared between server processes. If Redis fails, each process counts for itself.
+- **Streaming:** the Grounded replies page uses `/assist/stream`. It shows each step while the AI works (searching, writing), then the reply word by word, but only after the checks pass. Unverified drafts are never streamed as answers, so tokens are not shown while the model is still writing.
 - **Batching:** uploaded documents are embedded in batches.
 - **Secrets:** API keys are stored encrypted, never logged, and shown only masked. For a failed provider call only the error type and status are logged.
 
@@ -376,7 +394,7 @@ Cost is estimated only for models listed in `LLM_PRICING_JSON`, and each call is
 - **Orchestration:** the pipeline is plain Python. A framework such as LangChain was not needed for this flow, and the plain code is easier to test and to check.
 - **Tracing:** traces are stored in our database, not in Langfuse. This keeps the data in-house and needs no extra account. Langfuse could be added by exporting the same trace records.
 - **Evaluation library:** the metrics are our own word-overlap measures, so the evaluation runs offline and can be repeated exactly. RAGAS is the next step, as described above.
-- **Redis:** optional. Without `REDIS_URL` the app uses an in-process cache. The Redis code path is not covered by an automated test, because the tests do not start a Redis server.
+- **Redis:** optional. Without `REDIS_URL` the app uses in-process memory. The tests cover the Redis code with `fakeredis`, which imitates a server. It has not been run against a real Redis server.
 - **Anthropic:** implemented in `app/integrations/anthropic_client.py` with the official `anthropic` SDK. It sends tools as `input_schema`, groups tool results into one user message, and sends Claude's own reply (including thinking blocks) back unchanged between tool rounds. The SDK's own retries are turned off, because `ResilientProvider` already retries and falls back. Requests turn on Anthropic's server-side fallback (`fallbacks: "default"`), so if Claude declines a request for policy reasons the API retries it on a suitable model in the same call. A final refusal is treated as a provider error. Tests use a fake SDK client (`tests/test_anthropic_client.py`), so they make no paid calls. It has not yet been run against the live API.
 
 ## Demo scenarios
@@ -396,7 +414,8 @@ Each required scenario is covered by an automated test, and can be reproduced ag
 - The local embedder is lexical-style, not neural (see Design choices).
 - Vector search is brute force over all chunks, which is fine for a small knowledge base.
 - Streaming sends a verified reply after it is complete, not token by token.
-- Rate limits are per process. With several server processes, use a shared store or a gateway.
-- The Redis cache is not covered by an automated test.
+- Without Redis, rate limits and the cache are per server process.
+- The support check compares words and figures, not meaning. It can miss a false statement made of words from the source, and it can send a correct reply to review. An agent still has to approve every reply.
+- Nobody is notified of an escalation. Agents check the escalated list.
 - The evaluation metrics are word-overlap proxies. Read the examples before drawing conclusions from the scores.
 - Search misses questions that share no words with the document. The two `hard_paraphrase` evaluation cases show this.

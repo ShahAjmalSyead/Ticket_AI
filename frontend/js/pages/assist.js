@@ -1,9 +1,15 @@
 import {
-  $, ASSIST_STATUS, TICKETS_API, badge, clearMessage, dateTime, definitionList, esc, formData, request,
+  $, ASSIST_STATUS, TICKETS_API, badge, clearMessage, dateTime, definitionList, esc, formData, request, requestStream,
   showMessage, ticketPicker, traceLink, whileBusy, yesNo,
 } from "../common.js";
 
 let selectedId = null;
+
+const STEPS = {
+  searching: "Searching the knowledge base...",
+  drafting: "Writing a reply from the sources...",
+  redrafting: "The answer was unreadable. Asking the AI once more...",
+};
 
 async function selectTicket(id) {
   selectedId = id;
@@ -108,6 +114,27 @@ function reviewForm(a) {
     </form>`;
 }
 
+// Shows each step while the AI works, then the reply as it arrives. Returns the full result.
+async function streamDraft(id) {
+  const progress = $("assist-progress");
+  let result = null;
+  let text = "";
+  progress.textContent = STEPS.searching;
+  progress.hidden = false;
+  try {
+    await requestStream(`${TICKETS_API}/${id}/assist/stream`, {}, (event, data) => {
+      if (event === "progress") progress.textContent = STEPS[data.step] || data.step;
+      else if (event === "token") progress.textContent = text += data.text;
+      else if (event === "done") result = data;
+      else if (event === "error") throw new Error(data.detail);
+    });
+  } finally {
+    progress.hidden = true;
+  }
+  if (!result) throw new Error("The connection ended before the reply was complete. Please try again.");
+  return result;
+}
+
 $("assist-btn").addEventListener("click", async (e) => {
   const id = selectedId;
   clearMessage("page-message");
@@ -116,7 +143,11 @@ $("assist-btn").addEventListener("click", async (e) => {
   $("ticket-select").disabled = true;
   await whileBusy(e.target, async () => {
     try {
-      renderDraft(await request("POST", `${TICKETS_API}/${id}/assist`, {}));
+      const result = await streamDraft(id);
+      renderDraft(result);
+      if (result.escalation_recommended) {
+        showMessage("page-message", "A person should handle this case. The ticket is now on the escalated list.", "warn");
+      }
     } catch (err) {
       showMessage("page-message", err.message, "error");
     }

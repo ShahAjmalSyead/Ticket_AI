@@ -116,7 +116,7 @@ def seeded(kb_session):
     from app.services.sample_knowledge import KNOWLEDGE_BASE_DIR, SAMPLE_DOCUMENTS
 
     cache = MemoryCache()
-    service = KnowledgeService(KnowledgeRepository(kb_session), cache=cache)
+    service = KnowledgeService(KnowledgeRepository(kb_session))
     for filename, (title, document_type, category) in SAMPLE_DOCUMENTS.items():
         data = (KNOWLEDGE_BASE_DIR / filename).read_bytes()
         service.upload(filename, data, title, document_type, category)

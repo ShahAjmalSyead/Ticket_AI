@@ -9,6 +9,7 @@ const LABELS = {
   correct_escalation: ["Correctly escalated", "good"],
   weak_retrieval: ["Weak retrieval", "warn"],
   missed_answer: ["Missed answer", "warn"],
+  blocked_unsupported: ["Unsupported, sent to review", "good"],
   unsupported_answer: ["Unsupported answer", "bad"],
 };
 

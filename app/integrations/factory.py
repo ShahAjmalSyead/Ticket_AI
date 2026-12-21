@@ -59,14 +59,13 @@ def _from_settings(name: str, settings, timeout_seconds: float) -> AIProvider:
     return create_provider(name, api_key, getattr(settings, model_field), timeout_seconds)
 
 
-def wrap_with_resilience(primary: AIProvider, settings) -> AIProvider:
+def wrap_with_resilience(primary: AIProvider, settings, fallback: AIProvider | None = None) -> AIProvider:
     """Add retries, timeouts and an optional fallback provider around the primary one.
 
-    The fallback comes from FALLBACK_LLM_PROVIDER and uses its own key from the .env settings.
+    Without a saved fallback model, FALLBACK_LLM_PROVIDER is used with its own key from .env.
     """
-    fallback = None
     fallback_name = settings.fallback_llm_provider.strip().lower()
-    if fallback_name and fallback_name != primary.name:
+    if fallback is None and fallback_name and fallback_name != primary.name:
         try:
             fallback = _from_settings(fallback_name, settings, settings.llm_timeout_seconds)
         except ProviderNotConfiguredError as exc:
@@ -79,6 +78,7 @@ def wrap_with_resilience(primary: AIProvider, settings) -> AIProvider:
         fallback=fallback,
         max_retries=settings.llm_max_retries,
         backoff_seconds=settings.llm_retry_backoff_seconds,
+        retry_budget_seconds=settings.llm_retry_budget_seconds,
     )
 
 

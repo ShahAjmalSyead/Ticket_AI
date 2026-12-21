@@ -2,6 +2,7 @@ import {
   $, CONFIGS_API, PROVIDERS_API, badge, clearMessage, esc, formData, request, showMessage, whileBusy,
 } from "../common.js";
 
+const FALLBACK_API = "/api/llm/fallback";
 const NEW_MODEL = "";
 const NEW_PROVIDER = "+new";  // a provider's slug never contains "+"
 
@@ -34,6 +35,8 @@ function renderList() {
   $("active-note").textContent = active
     ? `In use: ${active.name} (${active.provider_name}, ${active.model}).`
     : "No saved model is in use, so the AI settings in the .env file are used.";
+  const fallback = providers.flatMap(p => p.models).find(m => m.is_fallback);
+  if (fallback) $("active-note").textContent += ` Fallback if it keeps failing: ${fallback.name} (${fallback.provider_name}).`;
   $("provider-list").innerHTML = providers.map(p => `
     <div class="provider">
       <div class="provider-head">
@@ -56,11 +59,12 @@ function modelRow(m) {
   return `
     <div class="model-row ${m.is_active ? "active" : ""}">
       <div>
-        <strong>${esc(m.name)}</strong> ${m.is_active ? badge("In use", "good") : ""}
+        <strong>${esc(m.name)}</strong> ${m.is_active ? badge("In use", "good") : ""} ${m.is_fallback ? badge("Fallback") : ""}
         <div class="muted">${esc(m.model)} · ${esc(key)}${m.base_url ? ` · ${esc(m.base_url)}` : ""}</div>
       </div>
       <div class="buttons" data-model="${m.id}">
         ${m.is_active ? "" : `<button type="button" class="small" data-action="use">Use this</button>`}
+        ${m.is_active ? "" : `<button type="button" class="small secondary" data-action="fallback">${m.is_fallback ? "Stop using as fallback" : "Use as fallback"}</button>`}
         <button type="button" class="small secondary" data-action="test">Test</button>
         <button type="button" class="small secondary" data-action="edit">Edit</button>
         <button type="button" class="small danger" data-action="delete">Delete</button>
@@ -82,6 +86,14 @@ const listActions = {
     await request("POST", `${CONFIGS_API}/${m.id}/activate`);
     await load(m.provider, m.id);
     showMessage("page-message", `Now using ${m.name}.`, "ok");
+  },
+  fallback: async (m) => {
+    if (m.is_fallback) await request("DELETE", FALLBACK_API);
+    else await request("POST", `${CONFIGS_API}/${m.id}/fallback`);
+    await load(m.provider, m.id);
+    showMessage("page-message", m.is_fallback
+      ? "No saved fallback is used now."
+      : `If the model in use keeps failing, tickets are sent to ${m.name} instead.`, "ok");
   },
   test: (m) => testConnection({ config_id: m.id }, "page-message"),
   edit: (m) => openModel(providers.find(p => p.slug === m.provider), m),

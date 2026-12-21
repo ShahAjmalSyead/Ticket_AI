@@ -7,7 +7,7 @@ from app.integrations.base import ChatMessage
 from app.integrations.factory import wrap_with_resilience
 from app.integrations.openai_client import OpenAIProvider
 from app.integrations.resilience import ResilientProvider
-from app.services.cache import MemoryCache, bump_index_version, get_index_version
+from app.services.cache import MemoryCache
 from app.services.rate_limit import SlidingWindowRateLimiter
 from app.services.tracing import Trace, estimate_cost, parse_pricing
 from tests.helpers import ScriptedProvider
@@ -133,15 +133,6 @@ def test_entries_without_ttl_do_not_expire():
 
     clock.now = 10_000.0
     assert cache.get("k") == "forever"
-
-
-def test_index_version_changes_on_every_bump():
-    cache = MemoryCache()
-    before = get_index_version(cache)
-
-    bump_index_version(cache)
-
-    assert get_index_version(cache) != before
 
 
 # ---- Rate limiting ----

@@ -15,13 +15,15 @@ function render(t) {
     ["Description", t.description],
   ]);
   $("not-analyzed").hidden = t.category !== null;
+  $("draft-warning").hidden = t.category === null;
+  $("assist-link").href = `assist.html?ticket=${t.id}`;
   $("analysis-body").innerHTML = t.category === null ? "" : definitionList([
     ["Category", t.category],
     ["Priority", t.priority],
     ["Sentiment", t.sentiment],
     ["Summary", t.summary],
     ["Needs human escalation", yesNo(t.requires_escalation)],
-    ["Suggested response", t.suggested_response],
+    ["First draft (not checked)", t.suggested_response],
   ]);
 }
 

@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     llm_max_retries: int = 2
     llm_retry_backoff_seconds: float = 0.5
     fallback_llm_provider: str = ""
+    # No new retry starts after this long, so timeouts and retries cannot add up to many minutes.
+    llm_retry_budget_seconds: float = 45.0
 
     # Requests per minute allowed per client on the AI endpoints.
     rate_limit_per_minute: int = 30

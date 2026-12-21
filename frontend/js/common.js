@@ -71,6 +71,27 @@ export async function request(method, url, body) {
   return data;
 }
 
+// Sends JSON and calls onEvent(name, data) for every server-sent event as it arrives.
+export async function requestStream(url, body, onEvent) {
+  const res = await fetch(url, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(errorText(await res.json().catch(() => ({})), res.status));
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    buffer += value;
+    const blocks = buffer.split("\n\n");
+    buffer = blocks.pop();  // the last part may not be complete yet
+    for (const block of blocks) {
+      const [event, data] = block.split("\n").map(line => line.slice(line.indexOf(": ") + 2));
+      onEvent(event, JSON.parse(data));
+    }
+  }
+}
+
 export function formData(form) {
   return Object.fromEntries(new FormData(form).entries());
 }

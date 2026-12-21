@@ -81,6 +81,11 @@ dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .model-row.active { background: #f0fff4; }
 .buttons { display: flex; gap: 6px; flex-wrap: wrap; }
 
+.escalation { border-left: 3px solid #dd6b20; background: #fffaf0; padding: 10px 14px; margin-top: 16px; font-size: 14px; }
+.escalation p { margin: 4px 0 8px; overflow-wrap: anywhere; }
+.escalation .actions { margin-top: 0; }
+.escalation .actions label { flex: 1 1 220px; }
+
 /* ---- Request traces ---- */
 .step { border: 1px solid var(--border); border-radius: 6px; padding: 10px 14px; margin-top: 10px; font-size: 14px; overflow-wrap: anywhere; }
 .step-head { display: flex; justify-content: space-between; gap: 10px; }
@@ -93,6 +98,7 @@ summary { cursor: pointer; margin-top: 14px; font-size: 14px; }
 /* ---- Messages and badges ---- */
 .message { display: none; margin-top: 12px; padding: 8px 10px; border-radius: 4px; font-size: 14px; }
 .message.error { display: block; background: #fed7d7; color: #742a2a; }
+.message.warn { display: block; background: #feebc8; color: #7b341e; }
 .message.ok { display: block; background: #c6f6d5; color: #22543d; }
 .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; background: #e2e8f0; font-size: 12px; font-weight: normal; }
 .badge.good { background: #c6f6d5; color: #22543d; }

@@ -8,6 +8,10 @@ from app.services.support_tools import LOOKUP_TICKET, SEARCH_KNOWLEDGE, SupportT
 from app.services.tracing import Trace
 
 
+CRITICAL_REASON = "The AI rated this ticket Critical."
+AI_REASON = "The AI recommends that a person handles this ticket."
+
+
 class AnalysisService:
     def __init__(
         self,
@@ -54,6 +58,10 @@ class AnalysisService:
         ticket.priority = result.priority
         ticket.sentiment = result.sentiment
         ticket.summary = result.summary
-        ticket.requires_escalation = result.requires_escalation
+        # A critical ticket always goes to a person, even if the AI does not ask for it.
+        critical = result.priority == "Critical"
+        ticket.requires_escalation = result.requires_escalation or critical
+        if ticket.requires_escalation:
+            ticket.escalate(CRITICAL_REASON if critical else AI_REASON)
         ticket.suggested_response = result.suggested_response
         return self.repo.save(ticket)

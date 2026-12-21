@@ -13,6 +13,7 @@ class ResilientProvider(AIProvider):
 
     Flow: try the primary up to (1 + max_retries) times, waiting longer between tries.
     Errors that trying again cannot fix (such as a wrong API key) are not retried.
+    No retry starts once retry_budget_seconds have passed, but the fallback always gets one try.
     If every try fails and a fallback is set, try the fallback the same way.
     If that also fails, raise AIProviderError, which the API turns into a safe error.
 
@@ -27,12 +28,17 @@ class ResilientProvider(AIProvider):
         max_retries: int = 2,
         backoff_seconds: float = 0.5,
         sleep: Callable[[float], None] = time.sleep,
+        retry_budget_seconds: float | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ):
         self.primary = primary
         self.fallback = fallback
         self.max_retries = max(0, max_retries)
         self.backoff_seconds = max(0.0, backoff_seconds)
         self._sleep = sleep
+        self.retry_budget_seconds = retry_budget_seconds
+        self._clock = clock
+        self._started = 0.0
         self.name = primary.name
         self.model = primary.model
         self.label = primary.label
@@ -45,6 +51,7 @@ class ResilientProvider(AIProvider):
     def chat(self, messages: list[ChatMessage], tools: list[ToolSpec]) -> ProviderTurn:
         self.failures = []
         self.served_by = None
+        self._started = self._clock()
         try:
             turn = self._call_with_retries(self.primary, messages, tools)
             self.served_by = (self.primary.name, self.primary.model)
@@ -57,6 +64,10 @@ class ResilientProvider(AIProvider):
         turn = self._call_with_retries(self.fallback, messages, tools)
         self.served_by = (self.fallback.name, self.fallback.model)
         return turn
+
+    def _out_of_time(self) -> bool:
+        budget = self.retry_budget_seconds
+        return budget is not None and self._clock() - self._started >= budget
 
     def _call_with_retries(
         self, provider: AIProvider, messages: list[ChatMessage], tools: list[ToolSpec]
@@ -75,7 +86,7 @@ class ResilientProvider(AIProvider):
                     attempt + 1,
                     self.max_retries + 1,
                 )
-                if not exc.retryable:
+                if not exc.retryable or self._out_of_time():
                     break
                 if attempt < self.max_retries:
                     self._sleep(self.backoff_seconds * (2**attempt))

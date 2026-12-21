@@ -1,5 +1,5 @@
 import {
-  $, TICKETS_API, badge, clearMessage, dateTime, definitionList, esc, request, setTicketInUrl,
+  $, TICKETS_API, badge, clearMessage, dateTime, definitionList, esc, formData, request, setTicketInUrl,
   showMessage, ticketFromUrl, whileBusy, yesNo,
 } from "../common.js";
 
@@ -8,20 +8,22 @@ let selectedId = null;
 async function loadTickets() {
   clearMessage("list-message");
   try {
-    renderTable(await request("GET", TICKETS_API));
+    renderTable(await request("GET", TICKETS_API + ($("escalated-only").checked ? "?escalated=true" : "")));
   } catch (err) {
     showMessage("list-message", err.message, "error");
   }
 }
 
 function renderTable(tickets) {
-  $("empty-note").hidden = tickets.length > 0;
+  const filtered = $("escalated-only").checked;
+  $("empty-note").hidden = filtered || tickets.length > 0;
+  $("no-escalated").hidden = !filtered || tickets.length > 0;
   $("ticket-rows").innerHTML = tickets.map(t => `
     <tr class="clickable ${t.id === selectedId ? "selected" : ""}" data-id="${t.id}">
       <td>${esc(t.id)}</td>
       <td>${esc(t.customer_name)}</td>
       <td><button type="button" class="link">${esc(t.subject)}</button></td>
-      <td>${badge(t.status)}</td>
+      <td>${badge(t.status)} ${t.escalated_at ? badge("Escalated", "warn") : ""}</td>
       <td>${esc(t.category)}</td>
       <td>${esc(t.priority)}</td>
     </tr>`).join("");
@@ -67,9 +69,12 @@ function renderDetails(t) {
     ["AI sentiment", t.sentiment],
     ["AI summary", t.summary],
     ["Needs human escalation", yesNo(t.requires_escalation)],
-    ["Suggested response", t.suggested_response],
+    ["First draft (not checked)", t.suggested_response],
     ["Created", dateTime(t.created_at)],
   ]);
+  $("escalated-info").hidden = !t.escalated_at;
+  $("escalate-form").hidden = Boolean(t.escalated_at);
+  $("escalation-text").textContent = `${t.escalation_reason || ""} (${dateTime(t.escalated_at)})`;
 }
 
 $("ticket-rows").addEventListener("click", (e) => {
@@ -78,6 +83,32 @@ $("ticket-rows").addEventListener("click", (e) => {
 });
 
 $("refresh-btn").addEventListener("click", loadTickets);
+$("escalated-only").addEventListener("change", loadTickets);
+
+function changeEscalation(button, method, body, done) {
+  const id = selectedId;
+  clearMessage("details-message");
+  return whileBusy(button, async () => {
+    try {
+      const ticket = await request(method, `${TICKETS_API}/${id}/escalation`, body);
+      if (selectedId === id) {
+        renderDetails(ticket);
+        $("escalate-form").reset();
+        showMessage("details-message", done, "ok");
+      }
+      loadTickets();
+    } catch (err) {
+      showMessage("details-message", err.message, "error");
+    }
+  });
+}
+
+$("escalate-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  changeEscalation($("escalate-btn"), "POST", formData(e.target), "Ticket escalated.");
+});
+$("resolve-btn").addEventListener("click", (e) =>
+  changeEscalation(e.target, "DELETE", undefined, "Marked as handled."));
 
 $("save-status-btn").addEventListener("click", (e) => whileBusy(e.target, async () => {
   const id = selectedId;

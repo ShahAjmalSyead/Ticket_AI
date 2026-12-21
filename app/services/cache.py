@@ -3,13 +3,19 @@ import logging
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from threading import Lock
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# The knowledge base "version" is stored in the cache. Every upload or delete changes it,
-# so cached search results from before the change can never be returned.
-INDEX_VERSION_KEY = "kb:index_version"
+# What may be cached: only data that is the same for everyone and can be rebuilt, which today
+# means knowledge base search results. Never cache AI replies, ticket text or API keys.
+
+KEY_PREFIX = "ai-support:"  # keeps this app's keys apart when Redis is shared
+MAX_MEMORY_ITEMS = 1000
+REDIS_TIMEOUT_SECONDS = 1
+# After a Redis failure, do without it for this long, so an outage does not slow down every request.
+REDIS_PAUSE_SECONDS = 30
 
 
 class CacheBackend(ABC):
@@ -24,71 +30,100 @@ class CacheBackend(ABC):
 
 
 class MemoryCache(CacheBackend):
-    """Cache inside this process. Used when no REDIS_URL is set, and in tests."""
+    """Cache inside this process. Used when no REDIS_URL is set, and in tests.
 
-    def __init__(self, clock: Callable[[], float] = time.monotonic):
+    When it is full, the oldest entry makes room for the new one.
+    """
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic, max_items: int = MAX_MEMORY_ITEMS):
         self._clock = clock
+        self._max_items = max_items
         self._items: dict[str, tuple[float | None, str]] = {}
+        self._lock = Lock()  # requests run in several threads
 
     def get(self, key: str) -> Any | None:
-        item = self._items.get(key)
-        if item is None:
-            return None
-        expires_at, payload = item
-        if expires_at is not None and self._clock() >= expires_at:
-            del self._items[key]  # expired: remove it and report a miss
-            return None
+        with self._lock:
+            item = self._items.get(key)
+            if item is None:
+                return None
+            expires_at, payload = item
+            if expires_at is not None and self._clock() >= expires_at:
+                del self._items[key]  # expired: remove it and report a miss
+                return None
         return json.loads(payload)
 
     def set(self, key: str, value: Any, ttl_seconds: int | None) -> None:
         expires_at = None if ttl_seconds is None else self._clock() + ttl_seconds
-        self._items[key] = (expires_at, json.dumps(value))
+        payload = json.dumps(value)
+        with self._lock:
+            self._items.pop(key, None)  # a rewritten entry counts as new
+            while len(self._items) >= self._max_items:
+                del self._items[next(iter(self._items))]
+            self._items[key] = (expires_at, payload)
+
+
+class RedisConnection:
+    """A Redis client that never breaks a request: a failed command returns None."""
+
+    def __init__(self, url: str, client: Any = None, clock: Callable[[], float] = time.monotonic):
+        if client is None:
+            import redis  # imported here so the app still runs without Redis installed
+
+            client = redis.Redis.from_url(
+                url, socket_timeout=REDIS_TIMEOUT_SECONDS, socket_connect_timeout=REDIS_TIMEOUT_SECONDS
+            )
+        self._client = client
+        self._clock = clock
+        self._paused_until = 0.0
+
+    def run(self, command: Callable[[Any], Any]) -> Any | None:
+        if self._clock() < self._paused_until:
+            return None
+        try:
+            return command(self._client)
+        except Exception as exc:
+            # Only the error type: a connection error can repeat the URL, which can hold a password.
+            logger.warning("Redis failed: %s. Trying again in %d s.", type(exc).__name__, REDIS_PAUSE_SECONDS)
+            self._paused_until = self._clock() + REDIS_PAUSE_SECONDS
+            return None
 
 
 class RedisCache(CacheBackend):
     """Cache shared by every server process. Used when REDIS_URL is set."""
 
-    def __init__(self, url: str):
-        import redis  # imported here so the app still runs without Redis installed
-
-        self._client = redis.Redis.from_url(url, socket_timeout=2)
+    def __init__(self, connection: RedisConnection):
+        self._redis = connection
 
     def get(self, key: str) -> Any | None:
+        payload = self._redis.run(lambda client: client.get(KEY_PREFIX + key))
         try:
-            payload = self._client.get(key)
-        except Exception as exc:  # a cache failure must never break a request
-            logger.warning("Redis read failed: %s", type(exc).__name__)
-            return None
-        return None if payload is None else json.loads(payload)
+            return None if payload is None else json.loads(payload)
+        except ValueError:
+            return None  # not written by this app: treat it as a miss
 
     def set(self, key: str, value: Any, ttl_seconds: int | None) -> None:
-        try:
-            self._client.set(key, json.dumps(value), ex=ttl_seconds)
-        except Exception as exc:
-            logger.warning("Redis write failed: %s", type(exc).__name__)
+        payload = json.dumps(value)
+        self._redis.run(lambda client: client.set(KEY_PREFIX + key, payload, ex=ttl_seconds))
 
 
-def build_cache(redis_url: str) -> CacheBackend:
-    return RedisCache(redis_url) if redis_url else MemoryCache()
-
-
-def get_index_version(cache: CacheBackend) -> str:
-    return str(cache.get(INDEX_VERSION_KEY) or "0")
-
-
-def bump_index_version(cache: CacheBackend) -> None:
-    """Call after any change to the knowledge base. Old cache entries stop matching."""
-    cache.set(INDEX_VERSION_KEY, str(time.time_ns()), ttl_seconds=None)
-
-
+_shared_redis: RedisConnection | None = None
 _shared_cache: CacheBackend | None = None
 
 
+def get_redis() -> RedisConnection | None:
+    """The one Redis connection this process uses, or None when REDIS_URL is not set."""
+    global _shared_redis
+    from app.core.config import settings
+
+    if _shared_redis is None and settings.redis_url:
+        _shared_redis = RedisConnection(settings.redis_url)
+    return _shared_redis
+
+
 def get_cache() -> CacheBackend:
-    """The one cache this process uses. Built from REDIS_URL the first time it is needed."""
+    """The one cache this process uses: Redis when it is set up, else this process's memory."""
     global _shared_cache
     if _shared_cache is None:
-        from app.core.config import settings
-
-        _shared_cache = build_cache(settings.redis_url)
+        connection = get_redis()
+        _shared_cache = RedisCache(connection) if connection else MemoryCache()
     return _shared_cache

@@ -160,6 +160,19 @@ def activate_configuration(
         return service.to_response(service.activate(config_id))
 
 
+@router.post("/configurations/{config_id}/fallback", response_model=LLMConfigResponse)
+def set_fallback(config_id: int, service: LLMConfigService = Depends(get_llm_config_service)):
+    """Use this model when the active one keeps failing. Replaces the previous fallback."""
+    with _http_errors():
+        return service.to_response(service.set_fallback(config_id))
+
+
+@router.delete("/fallback", status_code=status.HTTP_204_NO_CONTENT)
+def clear_fallback(service: LLMConfigService = Depends(get_llm_config_service)):
+    service.clear_fallback()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get("/active", response_model=LLMConfigResponse)
 def get_active_configuration(service: LLMConfigService = Depends(get_llm_config_service)):
     config = service.get_active()

@@ -86,6 +86,19 @@ class LLMConfigService:
     def get_active(self) -> LLMProviderConfig | None:
         return self.repo.get_active()
 
+    def get_fallback(self) -> LLMProviderConfig | None:
+        return self.repo.get_fallback()
+
+    def set_fallback(self, config_id: int) -> LLMProviderConfig:
+        config = self.get(config_id)
+        if config.is_active:
+            raise LLMConfigConflictError("This model is in use. Choose a different one as the fallback")
+        self.repo.set_fallback(config)
+        return config
+
+    def clear_fallback(self) -> None:
+        self.repo.set_fallback(None)
+
     def to_response(self, config: LLMProviderConfig) -> dict:
         provider = self._provider_by_slug(config.provider)
         own_key = self._decrypt(config.encrypted_api_key)
@@ -100,6 +113,7 @@ class LLMConfigService:
             "api_key_masked": mask_secret(key) if key else None,
             "key_source": "model" if own_key else "provider" if key else "none",
             "is_active": config.is_active,
+            "is_fallback": config.is_fallback,
             "created_at": config.created_at,
             "updated_at": config.updated_at,
         }

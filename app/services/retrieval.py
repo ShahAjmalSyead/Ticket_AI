@@ -3,11 +3,11 @@ import json
 import math
 import time
 from collections import Counter
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 
 from app.models.knowledge import KnowledgeChunk, KnowledgeDocument
 from app.repositories.knowledge_repository import KnowledgeRepository
-from app.services.cache import CacheBackend, get_index_version
+from app.services.cache import CacheBackend
 from app.services.embeddings import Embedder, cosine_similarity
 from app.services.text_processing import stem, tokenize
 
@@ -146,7 +146,7 @@ class HybridRetriever:
     ) -> RetrievalResult:
         key_terms, expanded = rewrite_query(query)
         filters = {"category": category, "document_type": document_type}
-        version = get_index_version(self.cache)
+        version = self.repo.index_version()
         rewritten = " ".join(expanded)
 
         cache_key = self._cache_key(key_terms, filters, top_k, version)
@@ -252,7 +252,15 @@ class HybridRetriever:
 
     def _cache_key(self, key_terms: list[str], filters: dict, top_k: int, version: str) -> str:
         raw = json.dumps(
-            {"terms": key_terms, "filters": filters, "top_k": top_k, "index": version},
+            {
+                "terms": key_terms,
+                "filters": filters,
+                "top_k": top_k,
+                "index": version,
+                "embedder": self.embedder.name,
+                # Redis outlives a deployment: entries saved by code with other fields must not match.
+                "fields": [f.name for f in fields(Candidate)],
+            },
             sort_keys=True,
         )
         # Hash the key so the query text itself is not stored as a cache key.

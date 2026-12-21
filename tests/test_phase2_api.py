@@ -110,7 +110,8 @@ def test_stream_sends_events_and_a_final_result(client):
         lines = dict(line.split(": ", 1) for line in block.split("\n"))
         events.append((lines["event"], json.loads(lines["data"])))
     names = [name for name, _ in events]
-    assert names[0] == "status" and names[-1] == "done"
+    assert names[:3] == ["progress", "progress", "status"] and names[-1] == "done"
+    assert [data["step"] for name, data in events if name == "progress"] == ["searching", "drafting"]
     streamed = "".join(data["text"] for name, data in events if name == "token")
     assert streamed.strip() == "Check your card details."
 

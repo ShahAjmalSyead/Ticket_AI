@@ -12,3 +12,4 @@ cryptography
 pypdf
 python-multipart
 redis
+fakeredis

@@ -1,3 +1,4 @@
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.knowledge import KnowledgeChunk, KnowledgeDocument, KnowledgeEmbedding
@@ -28,6 +29,20 @@ class KnowledgeRepository:
         # Chunks are removed by the database (ON DELETE CASCADE) and by the ORM relationship.
         self.db.delete(document)
         self.db.commit()
+
+    def index_version(self) -> str:
+        """Changes with every upload, delete and embedding, so old cached searches stop matching.
+
+        It is read from the database, not kept in the cache. That way it is right even when the change
+        came from another process or the cache was down at the time. Documents are never edited.
+        """
+        documents, newest_id, newest_time = self.db.execute(
+            select(func.count(), func.max(KnowledgeDocument.id), func.max(KnowledgeDocument.created_at))
+            .select_from(KnowledgeDocument)
+        ).one()
+        embeddings = self.db.scalar(select(func.count()).select_from(KnowledgeEmbedding))
+        time = int(newest_time.timestamp() * 1_000_000) if newest_time else 0
+        return f"{documents}-{newest_id or 0}-{embeddings}-{time}"
 
     def search_corpus(
         self, category: str | None = None, document_type: str | None = None

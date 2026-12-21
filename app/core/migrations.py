@@ -3,14 +3,17 @@ from sqlalchemy import Engine, inspect, text
 from app.core.database import Base
 
 CONFIGS = "llm_provider_configs"
-TRACES = "llm_traces"
 
 
 def init_database(engine: Engine) -> None:
     """Create missing tables, then upgrade older ones. Safe to run on every start."""
     Base.metadata.create_all(bind=engine)
     _upgrade_llm_configs(engine)
-    _upgrade_traces(engine)
+    # Older traces have no error message or scores, and older tickets no escalation. They stay empty.
+    _add_columns(engine, "llm_traces", {"error_message": "TEXT", "scores": "JSON"})
+    _add_columns(
+        engine, "tickets", {"escalated_at": "TIMESTAMP WITH TIME ZONE", "escalation_reason": "VARCHAR(500)"}
+    )
 
 
 def _upgrade_llm_configs(engine: Engine) -> None:
@@ -20,6 +23,8 @@ def _upgrade_llm_configs(engine: Engine) -> None:
     changes = []
     if "base_url" not in columns:
         changes.append("ADD COLUMN base_url VARCHAR(300)")
+    if "is_fallback" not in columns:
+        changes.append("ADD COLUMN is_fallback BOOLEAN NOT NULL DEFAULT FALSE")
     if engine.dialect.name == "postgresql":  # SQLite cannot alter columns; it is only used for tests
         if columns["provider"]["type"].length < 30:
             changes.append("ALTER COLUMN provider TYPE VARCHAR(30)")
@@ -33,11 +38,9 @@ def _upgrade_llm_configs(engine: Engine) -> None:
     _alter(engine, CONFIGS, changes)
 
 
-def _upgrade_traces(engine: Engine) -> None:
-    """Older traces have no error message or scores. They stay empty for those."""
-    columns = {column["name"] for column in inspect(engine).get_columns(TRACES)}
-    new = {"error_message": "TEXT", "scores": "JSON"}
-    _alter(engine, TRACES, [f"ADD COLUMN {name} {kind}" for name, kind in new.items() if name not in columns])
+def _add_columns(engine: Engine, table: str, new: dict[str, str]) -> None:
+    existing = {column["name"] for column in inspect(engine).get_columns(table)}
+    _alter(engine, table, [f"ADD COLUMN {name} {kind}" for name, kind in new.items() if name not in existing])
 
 
 def _alter(engine: Engine, table: str, changes: list[str]) -> None:

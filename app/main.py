@@ -49,6 +49,12 @@ async def database_error_handler(request: Request, exc: SQLAlchemyError):
     return JSONResponse(status_code=500, content={"detail": "A database error occurred"})
 
 
+@app.exception_handler(Exception)
+async def unexpected_error_handler(request: Request, exc: Exception):
+    # The server still logs the error. The client gets JSON, like for every other error.
+    return JSONResponse(status_code=500, content={"detail": "Something went wrong on the server"})
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(request: Request, exc: RequestValidationError):
     # Leave out the rejected input: FastAPI would send it back, and it can hold an API key.

@@ -21,6 +21,7 @@ def settings(**overrides):
         "llm_timeout_seconds": 5.0,
         "llm_max_retries": 1,
         "llm_retry_backoff_seconds": 0.0,
+        "llm_retry_budget_seconds": 45.0,
         "fallback_llm_provider": "",
     }
     values.update(overrides)

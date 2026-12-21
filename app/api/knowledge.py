@@ -23,10 +23,9 @@ router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
 
 def get_knowledge_service(
     db: Session = Depends(get_db),
-    cache: CacheBackend = Depends(get_cache_dependency),
     embedder: Embedder = Depends(get_embedder),
 ) -> KnowledgeService:
-    return KnowledgeService(KnowledgeRepository(db), embedder=embedder, cache=cache)
+    return KnowledgeService(KnowledgeRepository(db), embedder=embedder)
 
 
 @router.post(

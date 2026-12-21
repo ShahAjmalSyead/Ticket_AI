@@ -21,10 +21,10 @@
     {
       "title": "Unsupported answer",
       "case_id": "order-tracking",
-      "expected_label": "unsupported_answer",
+      "expected_label": "blocked_unsupported",
       "reply": "Phone our 24 hour courier hotline and the driver will share a live GPS location. Every late parcel also earns a free gift voucher worth 50 dollars.",
       "evidence_sufficient": true,
-      "why": "The right document was found and cited, but the hotline, GPS location and voucher are invented. Citing a source does not make a reply true, and the low faithfulness score shows it."
+      "why": "The right document was found and cited, but the hotline, GPS location and voucher are invented. Citing a source does not make a reply true, and the low faithfulness score shows it. The checks sent the reply to human review."
     }
   ]
 }

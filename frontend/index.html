@@ -20,6 +20,7 @@
     <section>
       <div class="section-head">
         <h2>Tickets</h2>
+        <label class="check"><input type="checkbox" id="escalated-only" /> Escalated only</label>
         <button class="secondary" id="refresh-btn" type="button">Refresh</button>
       </div>
       <div class="table-wrap">
@@ -30,6 +31,7 @@
           <tbody id="ticket-rows"></tbody>
         </table>
       </div>
+      <p id="no-escalated" class="muted" hidden>No ticket is waiting for a person.</p>
       <p id="empty-note" class="muted" hidden>No tickets yet. <a href="new-ticket.html">Create the first one</a>.</p>
       <div id="list-message" class="message" role="status"></div>
     </section>
@@ -50,6 +52,19 @@
         <a class="button" id="analyze-link">Analyze with AI</a>
         <a class="button" id="assist-link">Draft grounded reply</a>
         <button id="delete-btn" class="danger" type="button">Delete ticket</button>
+      </div>
+      <div id="escalation" class="escalation">
+        <div id="escalated-info" hidden>
+          <strong>Escalated to a person</strong>
+          <p id="escalation-text"></p>
+          <button id="resolve-btn" type="button" class="small">Mark as handled</button>
+        </div>
+        <form id="escalate-form" class="actions">
+          <label>Reason
+            <input name="reason" required maxlength="500" />
+          </label>
+          <button type="submit" id="escalate-btn">Escalate to a person</button>
+        </form>
       </div>
       <div id="details-message" class="message" role="status"></div>
     </section>

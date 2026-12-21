@@ -83,6 +83,7 @@ class LLMConfigResponse(BaseModel):
     # Where the key comes from: saved with this model, shared by its provider, or no key.
     key_source: Literal["model", "provider", "none"]
     is_active: bool
+    is_fallback: bool
     created_at: datetime
     updated_at: datetime
 

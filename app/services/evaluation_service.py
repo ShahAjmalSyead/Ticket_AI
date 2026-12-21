@@ -6,7 +6,7 @@ from app.models.trace import EvaluationRun
 from app.repositories.trace_repository import EvaluationRepository
 from app.services.grounded_assist_service import GroundedAssistService
 from app.services.retrieval import HybridRetriever
-from app.services.text_metrics import coverage, faithfulness, token_f1
+from app.services.text_metrics import MIN_FAITHFULNESS, coverage, faithfulness, token_f1
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATASET = PROJECT_ROOT / "evaluation" / "datasets" / "rag_eval.json"
@@ -55,6 +55,8 @@ def _classify(case: EvalCase, answered: bool, recall: float, faith: float | None
         if faith >= GOOD_FAITHFULNESS and correct >= GOOD_CORRECTNESS:
             return "good"
         return "unsupported_answer"
+    if faith is not None and faith < MIN_FAITHFULNESS:
+        return "blocked_unsupported"  # the AI made something up, and the checks sent it to review
     return "missed_answer"
 
 

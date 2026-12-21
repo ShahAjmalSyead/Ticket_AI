@@ -25,7 +25,7 @@ The right document was found, every statement comes from it, and the reply match
 
 The product guide says cryptocurrency is not accepted, but it never uses the words Bitcoin or checkout. Word-based search cannot link them, so the right document is missed and the assistant declines.
 
-## Unsupported answer (`unsupported_answer`)
+## Unsupported answer (`blocked_unsupported`)
 
 - **Question:** How can I track my order?
 - **Expected source:** faq_orders_and_accounts.md
@@ -34,4 +34,4 @@ The product guide says cryptocurrency is not accepted, but it never uses the wor
 - **Precision@3:** 0.33, **Recall@3:** 1.00
 - **Relevance:** 0.00, **Faithfulness:** 0.00, **Correctness:** 0.00
 
-The right document was found and cited, but the hotline, GPS location and voucher are invented. Citing a source does not make a reply true, and the low faithfulness score shows it.
+The right document was found and cited, but the hotline, GPS location and voucher are invented. Citing a source does not make a reply true, and the low faithfulness score shows it. The checks sent the reply to human review.

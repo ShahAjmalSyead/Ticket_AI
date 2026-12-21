@@ -1,3 +1,5 @@
+from collections.abc import Generator
+
 from app.core.exceptions import AIProviderError
 from app.integrations.base import AIProvider, ChatMessage
 from app.repositories.trace_repository import TraceRepository
@@ -5,7 +7,7 @@ from app.schemas.assist import AssistResponse, Citation, GroundedDraft
 from app.services.llm_service import parse_structured
 from app.services.prompts import GROUNDED_SUPPORT, get_prompt
 from app.services.retrieval import Candidate, HybridRetriever
-from app.services.text_metrics import coverage, faithfulness
+from app.services.text_metrics import coverage, faithfulness, source_marks, support_problems
 from app.services.tracing import Trace
 
 # A passage counts as a source only if it contains enough of the ticket's key words:
@@ -34,7 +36,9 @@ class GroundedAssistService:
       1. Retrieval: no passage shares enough key words with the ticket -> insufficient_evidence, no draft.
       2. Output: the model reply must match the schema (retried once). Otherwise -> needs_review.
       3. Citations: the reply must cite at least one source it was given. Invented numbers are dropped and flagged.
-      4. Conflicts: if the model reports disagreeing sources, or confidence is low -> needs_review.
+      4. Support: figures in the reply must be in a cited source or the ticket, and most of its words must
+         come from the cited sources. Otherwise -> needs_review.
+      5. Conflicts: if the model reports disagreeing sources, or confidence is low -> needs_review.
     Only a reply that passes all checks is returned as suggested_response. Nothing is sent to a customer.
     """
 
@@ -61,10 +65,28 @@ class GroundedAssistService:
         document_type: str | None = None,
         operation: str = "assist",
     ) -> AssistResponse:
+        steps = self.assist_steps(ticket_id, subject, description, category, document_type, operation)
+        while True:
+            try:
+                next(steps)
+            except StopIteration as finished:
+                return finished.value
+
+    def assist_steps(
+        self,
+        ticket_id: int | None,
+        subject: str,
+        description: str,
+        category: str | None = None,
+        document_type: str | None = None,
+        operation: str = "assist",
+    ) -> Generator[str, None, AssistResponse]:
+        """The same as assist(), but yields the name of each step as it starts: searching, drafting
+        and, when the first answer was unreadable, redrafting."""
         prompt = get_prompt(GROUNDED_SUPPORT)
         trace = Trace(operation, ticket_id, self.pricing, prompt_version=prompt.label)
         try:
-            response = self._run(trace, prompt.text, subject, description, category, document_type)
+            response = yield from self._run(trace, prompt.text, subject, description, category, document_type)
         except AIProviderError as exc:
             # The provider failed even after retries and fallback. Say so, without exposing its error.
             trace.fail(exc)
@@ -88,7 +110,8 @@ class GroundedAssistService:
         description: str,
         category: str | None,
         document_type: str | None,
-    ) -> AssistResponse:
+    ) -> Generator[str, None, AssistResponse]:
+        yield "searching"
         query = f"{subject}\n{description}"
         result, passages = trace.search(
             self.retriever, query, top_k=self.top_k, category=category, document_type=document_type
@@ -116,6 +139,7 @@ class GroundedAssistService:
 
         draft: GroundedDraft | None = None
         for attempt in range(MAX_OUTPUT_ATTEMPTS):
+            yield "redrafting" if attempt else "drafting"
             messages = [base_message]
             if attempt > 0:
                 messages.append(ChatMessage(role="user", content=RETRY_INSTRUCTION))
@@ -175,8 +199,12 @@ class GroundedAssistService:
                 reasons.append("The retrieved sources disagree with each other.")
             if not cited:
                 reasons.append("The reply does not cite any retrieved source.")
-            if any(n not in valid_numbers for n in draft.cited_sources):
+            mentioned = source_marks(draft.suggested_response) | set(draft.cited_sources)
+            if not valid_numbers.issuperset(mentioned):
                 reasons.append("The reply cites sources that were not retrieved.")
+            if cited:
+                texts = [f"{sources[n - 1].title} {sources[n - 1].content}" for n in cited]
+                reasons += support_problems(draft.suggested_response, texts, query)
             if draft.confidence == "low":
                 reasons.append("The model reported low confidence.")
             if reasons:

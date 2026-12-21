@@ -1,4 +1,6 @@
 import json
+import logging
+from collections.abc import Generator
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
@@ -22,7 +24,7 @@ from app.repositories.llm_config_repository import LLMConfigRepository
 from app.repositories.ticket_repository import TicketRepository
 from app.repositories.trace_repository import TraceRepository
 from app.schemas.assist import AssistRequest, AssistResponse
-from app.schemas.ticket import TicketCreate, TicketResponse, TicketUpdate
+from app.schemas.ticket import TicketCreate, TicketEscalation, TicketResponse, TicketUpdate
 from app.services.analysis_service import AnalysisService
 from app.services.cache import CacheBackend
 from app.services.embeddings import Embedder
@@ -32,6 +34,8 @@ from app.services.reply_review_service import ReplyReviewService
 from app.services.retrieval import HybridRetriever
 from app.services.ticket_service import TicketService
 from app.services.tracing import parse_pricing
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/tickets", tags=["tickets"])
 
@@ -52,7 +56,9 @@ def get_ai_provider(db: Session = Depends(get_db)) -> AIProvider:
             primary = service.build(active, settings.llm_timeout_seconds)
         else:
             primary = build_provider(settings)
-        return wrap_with_resilience(primary, settings)
+        saved = service.get_fallback()
+        fallback = service.build(saved, settings.llm_timeout_seconds) if saved else None
+        return wrap_with_resilience(primary, settings, fallback)
     except (ProviderNotConfiguredError, LLMConfigInvalidError, EncryptionError) as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 
@@ -63,8 +69,9 @@ def create_ticket(data: TicketCreate, service: TicketService = Depends(get_ticke
 
 
 @router.get("", response_model=list[TicketResponse])
-def list_tickets(service: TicketService = Depends(get_ticket_service)):
-    return service.list_tickets()
+def list_tickets(escalated: bool | None = None, service: TicketService = Depends(get_ticket_service)):
+    """Every ticket. escalated=true lists only those waiting for a person."""
+    return service.list_tickets(escalated)
 
 
 @router.get("/{ticket_id}", response_model=TicketResponse)
@@ -95,7 +102,31 @@ def delete_ticket(ticket_id: int, service: TicketService = Depends(get_ticket_se
         raise HTTPException(status_code=404, detail=str(exc))
 
 
-@router.post("/{ticket_id}/analyze", response_model=TicketResponse)
+@router.post("/{ticket_id}/escalation", response_model=TicketResponse)
+def escalate_ticket(
+    ticket_id: int, data: TicketEscalation, service: TicketService = Depends(get_ticket_service)
+):
+    """Hand the ticket to a person. The AI does this too, for critical, uncertain or unsupported cases."""
+    try:
+        return service.escalate(ticket_id, data.reason)
+    except TicketNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.delete("/{ticket_id}/escalation", response_model=TicketResponse)
+def resolve_escalation(ticket_id: int, service: TicketService = Depends(get_ticket_service)):
+    """Record that a person has handled the ticket."""
+    try:
+        return service.resolve_escalation(ticket_id)
+    except TicketNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post(
+    "/{ticket_id}/analyze",
+    response_model=TicketResponse,
+    dependencies=[Depends(enforce_rate_limit)],
+)
 def analyze_ticket(
     ticket_id: int,
     db: Session = Depends(get_db),
@@ -188,20 +219,35 @@ def assist_ticket_stream(
 ):
     """The same as /assist, sent as server-sent events.
 
-    The reply is checked completely before any text is sent, so only a verified
-    reply is streamed word by word. Unverified replies are not streamed as answers.
+    Events: progress (each step as it starts), status, token (the reply, word by word), done (the full
+    result), or error. The reply is checked completely before any text is sent, so only a verified
+    reply is streamed. Unverified replies are not streamed as answers.
     """
     ticket = _load_ticket_or_404(db, ticket_id)
     options = body or AssistRequest()
 
     def events():
-        result = service.assist(
+        # The 200 status is already sent by now, so a failure has to be reported as an event.
+        try:
+            yield from draft()
+        except Exception as exc:
+            logger.error("Streamed reply failed: %s", type(exc).__name__)
+            yield _sse("error", {"detail": "The reply could not be created. Please try again."})
+
+    def draft() -> Generator[str, None, None]:
+        steps = service.assist_steps(
             ticket.id,
             ticket.subject,
             ticket.description,
             category=options.category,
             document_type=options.document_type,
         )
+        while True:
+            try:
+                yield _sse("progress", {"step": next(steps)})
+            except StopIteration as finished:
+                result = finished.value
+                break
         result = reviews.save_draft(ticket_id, result)
         yield _sse("status", {"status": result.status, "citations": len(result.citations)})
         text = result.suggested_response or ""
@@ -210,7 +256,9 @@ def assist_ticket_stream(
                 yield _sse("token", {"text": word + " "})
         yield _sse("done", json.loads(result.model_dump_json()))
 
-    return StreamingResponse(events(), media_type="text/event-stream")
+    # Without these headers a proxy can hold events back until the reply is complete.
+    headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    return StreamingResponse(events(), media_type="text/event-stream", headers=headers)
 
 
 def _sse(event: str, data: dict) -> str:

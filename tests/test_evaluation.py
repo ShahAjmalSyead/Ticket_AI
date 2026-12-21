@@ -136,7 +136,7 @@ def test_declined_questions_do_not_lower_the_answer_scores(seeded):
 def test_examples_get_the_label_they_illustrate():
     scored = run_examples()
 
-    assert {i["result"]["label"] for i in scored} == {"good", "weak_retrieval", "unsupported_answer"}
+    assert {i["result"]["label"] for i in scored} == {"good", "weak_retrieval", "blocked_unsupported"}
     for item in scored:
         assert item["result"]["label"] == item["example"]["expected_label"], item["example"]["title"]
     # The saved report must match what the command produces now.

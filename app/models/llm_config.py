@@ -58,6 +58,8 @@ class LLMProviderConfig(Base):
     base_url: Mapped[str | None] = mapped_column(String(300), nullable=True)
     encrypted_api_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=False)
+    # At most one model is the fallback: it answers when the active one keeps failing.
+    is_fallback: Mapped[bool] = mapped_column(Boolean, default=False)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(

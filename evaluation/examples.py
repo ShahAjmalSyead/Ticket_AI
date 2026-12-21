@@ -69,7 +69,7 @@ def run_examples() -> list[dict]:
         with Session(engine) as db:
             cache = MemoryCache()
             knowledge = KnowledgeRepository(db)
-            service = KnowledgeService(knowledge, cache=cache)
+            service = KnowledgeService(knowledge)
             for filename, (title, document_type, category) in SAMPLE_DOCUMENTS.items():
                 data = (KNOWLEDGE_BASE_DIR / filename).read_bytes()
                 service.upload(filename, data, title, document_type, category)
@@ -105,7 +105,7 @@ def to_markdown(scored: list[dict]) -> str:
             f"- **Question:** {result['question']}",
             f"- **Expected source:** {', '.join(result['expected_sources'])}",
             f"- **Sources found:** {', '.join(result['retrieved_sources']) or 'none'}",
-            f"- **Reply:** {example['reply'] if result['status'] == 'answered' else '(declined: no answer offered)'}",
+            f"- **Reply:** {example['reply'] if result['status'] != 'insufficient_evidence' else '(declined: no answer offered)'}",
             f"- **Precision@3:** {_score(result['precision_at_k'])}, **Recall@3:** {_score(result['recall_at_k'])}",
             f"- **Relevance:** {_score(result['relevance'])}, **Faithfulness:** {_score(result['faithfulness'])}, "
             f"**Correctness:** {_score(result['correctness'])}",

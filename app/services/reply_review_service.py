@@ -8,6 +8,7 @@ from app.models.reply import ReplyDraft
 from app.repositories.reply_repository import ReplyRepository
 from app.repositories.ticket_repository import TicketRepository
 from app.schemas.assist import AssistResponse
+from app.services.analysis_service import AI_REASON, CRITICAL_REASON
 from app.services.grounded_assist_service import NO_EVIDENCE_REPLY
 
 
@@ -19,7 +20,14 @@ class ReplyReviewService:
         self.tickets = tickets
 
     def save_draft(self, ticket_id: int, result: AssistResponse) -> AssistResponse:
-        """Store the draft as pending and return it with its reply_id."""
+        """Store the draft as pending and return it with its reply_id.
+
+        A critical, uncertain or unsupported case is also escalated, so a person sees it.
+        """
+        ticket = self.tickets.get_by_id(ticket_id)
+        if result.escalation_recommended and ticket is not None:
+            default = CRITICAL_REASON if result.priority == "Critical" else AI_REASON
+            ticket.escalate(" ".join(result.review_reasons) or default)  # saved together with the draft
         reply = self.replies.add_pending(ticket_id, result.model_dump(mode="json"))
         return result.model_copy(update={"reply_id": reply.id})
 
