@@ -4,6 +4,7 @@ export const TICKETS_API = "/api/tickets";
 export const DOCUMENTS_API = "/api/knowledge/documents";
 export const SEARCH_API = "/api/knowledge/search";
 export const CONFIGS_API = "/api/llm/configurations";
+export const PROVIDERS_API = "/api/llm/providers";
 export const METRICS_API = "/api/llm/metrics";
 export const EVALUATIONS_API = "/api/evaluations";
 

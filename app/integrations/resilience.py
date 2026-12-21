@@ -12,6 +12,7 @@ class ResilientProvider(AIProvider):
     """Wraps a provider with bounded retries and an optional fallback provider.
 
     Flow: try the primary up to (1 + max_retries) times, waiting longer between tries.
+    Errors that trying again cannot fix (such as a wrong API key) are not retried.
     If every try fails and a fallback is set, try the fallback the same way.
     If that also fails, raise AIProviderError, which the API turns into a safe error.
 
@@ -34,6 +35,7 @@ class ResilientProvider(AIProvider):
         self._sleep = sleep
         self.name = primary.name
         self.model = primary.model
+        self.label = primary.label
         # Filled in after each call: which provider actually answered, and how many calls were made.
         self.served_by: tuple[str, str] | None = None
         self.attempts = 0
@@ -68,6 +70,8 @@ class ResilientProvider(AIProvider):
                     attempt + 1,
                     self.max_retries + 1,
                 )
+                if not exc.retryable:
+                    break
                 if attempt < self.max_retries:
                     self._sleep(self.backoff_seconds * (2**attempt))
         assert last_error is not None

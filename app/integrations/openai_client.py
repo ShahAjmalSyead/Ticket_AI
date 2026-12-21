@@ -5,14 +5,18 @@ import httpx
 
 from app.core.exceptions import AIProviderError
 from app.integrations.base import AIProvider, ChatMessage, ProviderTurn, ToolCall, ToolSpec
+from app.integrations.errors import request_error
 
 logger = logging.getLogger(__name__)
 
-OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
+OPENAI_BASE_URL = "https://api.openai.com/v1"
 
 
 class OpenAIProvider(AIProvider):
+    """OpenAI, and every service that offers the same chat completions API at another address."""
+
     name = "openai"
+    label = "OpenAI"
 
     def __init__(
         self,
@@ -20,9 +24,11 @@ class OpenAIProvider(AIProvider):
         model: str,
         http_client: httpx.Client | None = None,
         timeout_seconds: float = 30.0,
+        base_url: str | None = None,
     ):
         self._api_key = api_key  # private, so it is never printed by mistake
         self.model = model
+        self.url = f"{base_url or OPENAI_BASE_URL}/chat/completions"
         self.http = http_client or httpx.Client(timeout=timeout_seconds)
 
     def chat(self, messages: list[ChatMessage], tools: list[ToolSpec]) -> ProviderTurn:
@@ -44,18 +50,20 @@ class OpenAIProvider(AIProvider):
             ]
 
         try:
-            response = self.http.post(
-                OPENAI_CHAT_URL,
-                json=payload,
-                headers={"Authorization": f"Bearer {self._api_key}"},
-            )
+            # Local servers may need no key.
+            headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
+            response = self.http.post(self.url, json=payload, headers=headers)
             response.raise_for_status()
             data = response.json()
-        except (httpx.HTTPError, ValueError) as exc:
-            logger.error("OpenAI request failed: %s: %s", type(exc).__name__, exc)
-            raise AIProviderError("OpenAI request failed") from exc
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
+            # Log the error type and status only: the message could echo part of the key.
+            failed = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
+            status = failed.status_code if failed is not None else None
+            details = failed.text if failed is not None else ""
+            logger.error("%s request failed: %s (status %s)", self.label, type(exc).__name__, status)
+            raise request_error(self.label, self.model, exc, status, details) from exc
 
-        return _to_turn(data)
+        return _to_turn(data, self.label)
 
 
 def _to_message(message: ChatMessage) -> dict:
@@ -78,7 +86,7 @@ def _to_message(message: ChatMessage) -> dict:
     return {"role": "tool", "tool_call_id": message.tool_call_id, "content": message.content}
 
 
-def _to_turn(data: dict) -> ProviderTurn:
+def _to_turn(data: dict, label: str) -> ProviderTurn:
     try:
         reply = data["choices"][0]["message"]
         tool_calls = [
@@ -97,4 +105,4 @@ def _to_turn(data: dict) -> ProviderTurn:
             output_tokens=usage.get("completion_tokens"),
         )
     except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
-        raise AIProviderError("OpenAI returned an invalid response") from exc
+        raise AIProviderError(f"{label} returned an invalid response") from exc

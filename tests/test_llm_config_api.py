@@ -90,7 +90,7 @@ def test_update_replaces_key(client):
 
 def test_activate_turns_off_the_previous_active_config(client):
     client.post("/api/llm/configurations", json=config_body("First"))
-    client.post("/api/llm/configurations", json=config_body("Second"))
+    client.post("/api/llm/configurations", json=config_body("Second", model="gpt-4.1"))
 
     client.post("/api/llm/configurations/1/activate")
     response = client.post("/api/llm/configurations/2/activate")

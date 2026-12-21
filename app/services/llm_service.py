@@ -140,8 +140,5 @@ def parse_structured(text: str | None, model: type[T], label: str = "AI") -> T:
         raise AIProviderError(error_message) from exc
 
 
-PROVIDER_LABELS = {"gemini": "Gemini", "openai": "OpenAI", "anthropic": "Anthropic"}
-
-
 def _label(provider: AIProvider) -> str:
-    return PROVIDER_LABELS.get(provider.name, provider.name)
+    return provider.label or provider.name

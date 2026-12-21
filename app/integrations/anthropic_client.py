@@ -5,6 +5,7 @@ import anthropic
 
 from app.core.exceptions import AIProviderError
 from app.integrations.base import AIProvider, ChatMessage, ProviderTurn, ToolCall, ToolSpec
+from app.integrations.errors import request_error
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +20,7 @@ class AnthropicProvider(AIProvider):
     """Claude through the official Anthropic SDK."""
 
     name = "anthropic"
+    label = "Anthropic"
 
     def __init__(
         self,
@@ -26,12 +28,17 @@ class AnthropicProvider(AIProvider):
         model: str,
         client: Any = None,
         timeout_seconds: float = 30.0,
+        base_url: str | None = None,
     ):
         self.model = model
+        self.official = base_url is None
         # max_retries=0: ResilientProvider already does retries and fallback, so the SDK
         # must not retry a second time underneath it.
         self.client = client or anthropic.Anthropic(
-            api_key=api_key, timeout=timeout_seconds, max_retries=0
+            api_key=api_key,
+            base_url=base_url.removesuffix("/v1") if base_url else None,  # the SDK adds /v1 itself
+            timeout=timeout_seconds,
+            max_retries=0,
         )
 
     def chat(self, messages: list[ChatMessage], tools: list[ToolSpec]) -> ProviderTurn:
@@ -39,9 +46,9 @@ class AnthropicProvider(AIProvider):
             "model": self.model,
             "max_tokens": MAX_OUTPUT_TOKENS,
             "messages": _to_messages(messages),
-            "betas": [FALLBACK_BETA],
-            "fallbacks": "default",
         }
+        if self.official:  # other services that copy this API do not know the beta feature
+            request |= {"betas": [FALLBACK_BETA], "fallbacks": "default"}
         if tools:
             request["tools"] = [
                 {"name": tool.name, "description": tool.description, "input_schema": tool.parameters}
@@ -49,14 +56,15 @@ class AnthropicProvider(AIProvider):
             ]
 
         try:
-            response = self.client.beta.messages.create(**request)
+            api = self.client.beta.messages if self.official else self.client.messages
+            response = api.create(**request)
         except anthropic.APIError as exc:
             # Log the error type and status only: the message could echo request content.
             status = getattr(exc, "status_code", None)
-            logger.error("Anthropic request failed: %s (status %s)", type(exc).__name__, status)
-            raise AIProviderError("Anthropic request failed") from exc
+            logger.error("%s request failed: %s (status %s)", self.label, type(exc).__name__, status)
+            raise request_error(self.label, self.model, exc, status, str(exc)) from exc
 
-        return _to_turn(response)
+        return _to_turn(response, self.label)
 
 
 def _to_messages(messages: list[ChatMessage]) -> list[dict]:
@@ -104,10 +112,10 @@ def _to_messages(messages: list[ChatMessage]) -> list[dict]:
     return result
 
 
-def _to_turn(response: Any) -> ProviderTurn:
+def _to_turn(response: Any, label: str) -> ProviderTurn:
     try:
         if response.stop_reason == "refusal":
-            raise AIProviderError("Anthropic declined the request")
+            raise AIProviderError(f"{label} declined the request")
 
         texts: list[str] = []
         tool_calls: list[ToolCall] = []
@@ -116,7 +124,7 @@ def _to_turn(response: Any) -> ProviderTurn:
                 texts.append(block.text)
             elif block.type == "tool_use":
                 if not isinstance(block.input, dict):
-                    raise AIProviderError("Anthropic returned an invalid response")
+                    raise AIProviderError(f"{label} returned an invalid response")
                 tool_calls.append(ToolCall(name=block.name, arguments=block.input, id=block.id))
             # thinking and fallback blocks are kept in provider_data, not shown as text.
 
@@ -129,4 +137,4 @@ def _to_turn(response: Any) -> ProviderTurn:
             output_tokens=getattr(usage, "output_tokens", None),
         )
     except (AttributeError, TypeError) as exc:
-        raise AIProviderError("Anthropic returned an invalid response") from exc
+        raise AIProviderError(f"{label} returned an invalid response") from exc

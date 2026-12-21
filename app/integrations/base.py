@@ -64,6 +64,7 @@ class AIProvider(ABC):
 
     name: str
     model: str
+    label: str | None = None  # the name shown in messages, when it differs from `name`
 
     @abstractmethod
     def chat(self, messages: list[ChatMessage], tools: list[ToolSpec]) -> ProviderTurn:

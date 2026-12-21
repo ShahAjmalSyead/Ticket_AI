@@ -1,22 +1,25 @@
 import logging
 
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
-from app.core.exceptions import AIProviderError
 from app.integrations.base import AIProvider, ChatMessage, ProviderTurn, ToolCall, ToolSpec
+from app.integrations.errors import request_error
 
 logger = logging.getLogger(__name__)
 
 
 class GeminiProvider(AIProvider):
     name = "gemini"
+    label = "Gemini"
 
-    def __init__(self, api_key: str, model: str, timeout_seconds: float = 30.0):
+    def __init__(
+        self, api_key: str, model: str, timeout_seconds: float = 30.0, base_url: str | None = None
+    ):
         # The SDK takes its timeout in milliseconds.
         self.client = genai.Client(
             api_key=api_key,
-            http_options=types.HttpOptions(timeout=int(timeout_seconds * 1000)),
+            http_options=types.HttpOptions(timeout=int(timeout_seconds * 1000), base_url=base_url),
         )
         self.model = model
 
@@ -43,10 +46,10 @@ class GeminiProvider(AIProvider):
                 config=config,
             )
         except Exception as exc:
-            # The real reason goes to the server terminal, so developers can see it.
-            # The API user gets only the generic message, so nothing sensitive leaks.
-            logger.error("Gemini request failed: %s: %s", type(exc).__name__, exc)
-            raise AIProviderError("Gemini request failed") from exc
+            # Log the error type and status only: the message could echo request content.
+            status = exc.code if isinstance(exc, errors.APIError) else None
+            logger.error("%s request failed: %s (status %s)", self.label, type(exc).__name__, status)
+            raise request_error(self.label, self.model, exc, status, str(exc)) from exc
 
         return _to_turn(response)
 

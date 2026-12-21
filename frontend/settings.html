@@ -14,38 +14,86 @@
   <main>
     <div class="page-head">
       <h1>AI providers</h1>
-      <p>Choose which AI service and model the system uses.</p>
+      <p>Add AI services and models, test them, and choose the one the system uses.</p>
     </div>
 
     <section>
-      <h2>Saved configurations</h2>
+      <div class="section-head">
+        <h2>Saved providers and models</h2>
+        <button type="button" class="secondary" id="add-provider-btn">Add new provider</button>
+      </div>
       <p class="muted" id="active-note"></p>
-      <div id="config-list"></div>
       <div id="page-message" class="message" role="status"></div>
+      <div id="provider-list"></div>
     </section>
 
-    <section class="narrow">
-      <h2>Add a configuration</h2>
-      <form id="config-form">
-        <label>Name
-          <input name="name" required maxlength="100" placeholder="e.g. Claude production" />
-        </label>
-        <label>Provider
-          <select name="provider" id="config-provider">
-            <option value="anthropic">Anthropic (Claude)</option>
-            <option value="openai">OpenAI</option>
-            <option value="gemini">Gemini</option>
-          </select>
-        </label>
-        <label>Model
-          <input name="model" id="config-model" required maxlength="100" />
-        </label>
-        <label>API key
-          <input name="api_key" type="password" required maxlength="300" autocomplete="off" />
-        </label>
-        <label class="check"><input name="activate" type="checkbox" checked /> Use it now</label>
-        <button type="submit" id="config-save-btn">Save configuration</button>
+    <section id="provider-section" hidden>
+      <h2 id="provider-title">Add a provider</h2>
+      <form id="provider-form">
+        <div class="form-grid">
+          <label>Provider name
+            <input name="name" required maxlength="100" placeholder="e.g. DeepSeek" />
+          </label>
+          <label>API format
+            <select name="api_format">
+              <option value="openai">OpenAI-compatible (most services)</option>
+              <option value="anthropic">Anthropic</option>
+              <option value="gemini">Gemini</option>
+            </select>
+          </label>
+          <label>API base URL
+            <input name="base_url" type="url" maxlength="300" placeholder="e.g. https://api.deepseek.com" />
+          </label>
+          <label>API key, shared by this provider's models
+            <input name="api_key" type="password" maxlength="300" autocomplete="new-password" />
+          </label>
+          <label data-new-only>First model ID
+            <input name="model" maxlength="100" placeholder="exactly as in the provider's documentation" />
+          </label>
+          <label data-new-only>Model display name (optional)
+            <input name="model_name" maxlength="100" />
+          </label>
+        </div>
+        <label class="check" data-new-only><input name="activate" type="checkbox" checked /> Use this model now</label>
+        <div class="actions">
+          <button type="submit" id="provider-save-btn">Save provider</button>
+          <button type="button" class="secondary" id="provider-test-btn" data-new-only>Test connection</button>
+          <button type="button" class="secondary" id="provider-cancel-btn">Cancel</button>
+        </div>
       </form>
+      <div id="provider-message" class="message" role="status"></div>
+    </section>
+
+    <section id="model-section">
+      <h2>Model configuration</h2>
+      <form id="model-form">
+        <div class="form-grid">
+          <label>Provider
+            <select name="provider" id="provider-select"></select>
+          </label>
+          <label>Model
+            <select id="model-select"></select>
+          </label>
+          <label>Display name
+            <input name="name" required maxlength="100" placeholder="e.g. Claude production" />
+          </label>
+          <label>Model ID
+            <input name="model" required maxlength="100" placeholder="exactly as in the provider's documentation" />
+          </label>
+          <label>API key
+            <input name="api_key" type="password" maxlength="300" autocomplete="new-password" />
+          </label>
+          <label>API base URL (only if different from the provider's)
+            <input name="base_url" type="url" maxlength="300" />
+          </label>
+        </div>
+        <label class="check"><input name="activate" type="checkbox" /> Use this model now</label>
+        <div class="actions">
+          <button type="submit" id="model-save-btn">Save configuration</button>
+          <button type="button" class="secondary" id="model-test-btn">Test connection</button>
+        </div>
+      </form>
+      <div id="model-message" class="message" role="status"></div>
     </section>
   </main>
 </body>

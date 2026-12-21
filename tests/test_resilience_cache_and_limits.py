@@ -187,3 +187,12 @@ def test_failed_step_is_recorded_and_re_raised():
     assert trace.spans[0]["name"] == "generation"
     assert trace.spans[0]["error"] == "ValueError"
     assert trace.spans[0]["latency_ms"] >= 0
+
+
+def test_errors_that_cannot_be_fixed_by_retrying_go_straight_to_the_fallback():
+    primary = ScriptedProvider([AIProviderError("wrong key", retryable=False)])
+    fallback = ScriptedProvider(["from fallback"])
+    provider = ResilientProvider(primary, fallback=fallback, max_retries=3, sleep=no_sleep)
+
+    assert provider.chat([ChatMessage(role="user", content="hi")], []).text == "from fallback"
+    assert len(primary.calls) == 1

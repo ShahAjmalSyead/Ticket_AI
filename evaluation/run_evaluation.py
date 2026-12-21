@@ -16,7 +16,8 @@ sys.path.insert(0, str(ROOT))
 from app.api.dependencies import get_embedder  # noqa: E402
 from app.api.tickets import get_ai_provider  # noqa: E402
 from app.core.config import settings  # noqa: E402
-from app.core.database import Base, SessionLocal, engine  # noqa: E402
+from app.core.database import SessionLocal, engine  # noqa: E402
+from app.core.migrations import init_database  # noqa: E402
 from app.models import knowledge as _knowledge_model  # noqa: E402,F401
 from app.models import trace as _trace_model  # noqa: E402,F401
 from app.repositories.knowledge_repository import KnowledgeRepository  # noqa: E402
@@ -29,7 +30,7 @@ from app.services.tracing import parse_pricing  # noqa: E402
 
 
 def main() -> int:
-    Base.metadata.create_all(bind=engine)
+    init_database(engine)
     db = SessionLocal()
     try:
         if not KnowledgeRepository(db).get_all():

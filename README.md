@@ -1,13 +1,13 @@
 # AI-Powered Customer Support Copilot
 
-A FastAPI backend where support agents manage customer tickets. An AI provider (Gemini, OpenAI or Anthropic Claude) analyzes each ticket and drafts a reply, grounded in company documents. Each draft comes with citations, a confidence check, and an escalation recommendation. **The AI never sends anything to a customer.** A support agent reviews and approves every reply.
+A FastAPI backend where support agents manage customer tickets. An AI provider (Gemini, OpenAI, Anthropic Claude, or a compatible service you add) analyzes each ticket and drafts a reply, grounded in company documents. Each draft comes with citations, a confidence check, and an escalation recommendation. **The AI never sends anything to a customer.** A support agent reviews and approves every reply.
 
 This is Phase 2 of the project. The Phase 1 ticket APIs and business logic are unchanged. The AI layer now supports multiple providers, a knowledge base with hybrid search, grounded and checked answers, a repeatable evaluation, tracing, and reliability safeguards.
 
 ## Tech stack
 - Python, FastAPI, Pydantic
 - PostgreSQL with SQLAlchemy
-- AI providers: Google Gemini (`google-genai`), OpenAI (REST via `httpx`) and Anthropic Claude (official `anthropic` SDK)
+- AI providers: Google Gemini (`google-genai`), OpenAI (REST via `httpx`) and Anthropic Claude (official `anthropic` SDK). Other services, such as DeepSeek, Groq, Mistral, Together AI and OpenRouter, can be added on the AI providers page
 - Hybrid retrieval: BM25 keyword search and vector search, fused and reranked (our own code, see below)
 - `pypdf` for PDF text extraction
 - Redis (optional) for a shared cache
@@ -34,8 +34,8 @@ app/
     tracing.py, metrics_service.py   per-request traces, token and cost tracking, metrics
     cache.py, rate_limit.py          cache (memory or Redis), per-client rate limiting
   integrations/           AI providers (gemini_client, openai_client, anthropic_client), base interface, factory,
-                          resilience.py (retries and fallback)
-  core/                   settings, database connection, encryption, exceptions
+                          errors.py (clear error messages), resilience.py (retries and fallback)
+  core/                   settings, database connection, migrations (upgrades older tables), encryption, exceptions
 knowledge_base/           sample company documents (FAQ, policy, troubleshooting, product, resolved tickets)
 evaluation/
   datasets/rag_eval.json  evaluation questions, expected sources, expected outcome, reference answers
@@ -72,7 +72,7 @@ tests/                    automated tests (no live AI calls)
    python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
    ```
    Keep a backup of this key. If it is lost, saved API keys cannot be decrypted.
-6. Start the server. Tables are created automatically on startup. The new Phase 2 tables are `knowledge_embeddings`, `llm_traces`, `evaluation_runs` and `reply_drafts`.
+6. Start the server. Tables are created, and older ones upgraded, automatically on startup. Saved AI configurations are kept. The new Phase 2 tables are `knowledge_embeddings`, `llm_traces`, `evaluation_runs` and `reply_drafts`.
    ```powershell
    uvicorn app.main:app --reload
    ```
@@ -108,7 +108,7 @@ Model names change over time. Check the provider's documentation before you rely
 ```powershell
 pytest -v
 ```
-The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 232 tests, covering every item in the Phase 2 testing requirements.
+The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 273 tests, covering every item in the Phase 2 testing requirements.
 
 ## Run the evaluation
 ```powershell
@@ -136,7 +136,7 @@ Open http://127.0.0.1:8000 after starting the server. Every page has the same si
 | Search | `search.html` | Search the knowledge base with filters |
 | Evaluation | `evaluation.html` | Run the evaluation, see the scores and browse past runs |
 | Usage metrics | `metrics.html` | Requests, speed, tokens and cost |
-| AI providers | `settings.html` | Save, switch and delete AI configurations |
+| AI providers | `settings.html` | Add providers and models, test the connection, switch, edit and delete |
 
 To add a page, create the HTML file and its script in `js/pages/`, and add one line to `NAVIGATION` in `js/layout.js`. A test checks that every page is in the navigation.
 
@@ -173,10 +173,15 @@ To add a page, create the HTML file and its script in `js/pages/`, and add one l
 | GET | `/api/evaluations/runs/{id}` | One stored run with the result of every question |
 | GET | `/api/llm/metrics` | Requests, errors, latency (average and p95), tokens, estimated cost, cache hit rate, counts by status, model and prompt version |
 
-### Saved AI configurations
+### AI providers and models
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
-| POST | `/api/llm/configurations` | Save a provider, model and API key |
+| GET | `/api/llm/providers` | List built-in and custom providers, each with its models (keys masked) |
+| POST | `/api/llm/providers` | Add a provider, optionally with its first model |
+| PUT | `/api/llm/providers/{id}` | Change a provider (only the shared API key of a built-in one) |
+| DELETE | `/api/llm/providers/{id}` | Delete a custom provider that has no models left |
+| POST | `/api/llm/configurations` | Save a model under a provider |
+| POST | `/api/llm/configurations/test` | Test connection: sends one short message to a saved or unsaved model |
 | GET | `/api/llm/configurations` | List saved configurations (keys masked) |
 | GET | `/api/llm/configurations/{id}` | Show one configuration |
 | PUT | `/api/llm/configurations/{id}` | Change a configuration (send `api_key` only to replace it) |
@@ -185,6 +190,11 @@ To add a page, create the HTML file and its script in `js/pages/`, and add one l
 | GET | `/api/llm/active` | Show the active configuration |
 
 Only one configuration is active at a time. When none is active, the `.env` settings are used.
+
+- **Adding a provider:** choose the API format the service speaks. Most services are OpenAI-compatible: enter the base URL from their documentation, without `/chat/completions`. A service with an API unlike OpenAI's, Anthropic's and Gemini's needs a new client class in `app/integrations/`.
+- **Keys:** a provider can have one key shared by all its models, and a model can have its own. A saved key is only sent to the address it was saved for, so changing a base URL means entering the key again.
+- **Models:** any model ID can be entered. The model must support tool calling, because ticket analysis uses it. Test connection checks this too.
+- **Access:** the app has no login, so anyone who can open it can change these settings and make the server call an address they enter. Keep it on a trusted network.
 
 ### Example: draft a grounded reply
 ```powershell
@@ -336,15 +346,15 @@ Cost is estimated only for models listed in `LLM_PRICING_JSON`. Add your provide
 
 ## Reliability and guardrails
 
-- **Timeouts:** every Gemini, OpenAI and Anthropic call has a timeout (`LLM_TIMEOUT_SECONDS`).
-- **Retries:** a failed call is retried with a doubling wait, up to `LLM_MAX_RETRIES` times. The total number of calls is bounded.
+- **Timeouts:** every AI provider call has a timeout (`LLM_TIMEOUT_SECONDS`).
+- **Retries:** a failed call is retried with a doubling wait, up to `LLM_MAX_RETRIES` times. The total number of calls is bounded. Errors that retrying cannot fix, such as a wrong API key or an unknown model, are not retried.
 - **Fallback:** if the main provider still fails, the call goes to `FALLBACK_LLM_PROVIDER`, using its own key from `.env`. The trace records which provider answered.
-- **Provider failure:** if everything fails, the assist endpoint returns `needs_review` and asks for a manual answer. The ticket endpoints return `502` with a generic message. The real error goes to the server log, not to the client.
+- **Provider failure:** if everything fails, the assist endpoint returns `needs_review` and asks for a manual answer. The ticket endpoints return `502` with the cause in plain words (wrong API key, unknown model, no credit, no connection). The provider's own error text is never shown or logged.
 - **Invalid output:** a malformed or incomplete JSON reply is retried once. If it still fails, the status is `needs_review`.
 - **Rate limiting:** AI endpoints allow `RATE_LIMIT_PER_MINUTE` requests per client address. Extra requests get `429` with `Retry-After`.
 - **Streaming:** `/assist/stream` sends the reply word by word, but only after the checks pass. Unverified drafts are not streamed as answers. The stream does not stream model tokens as they are generated.
 - **Batching:** uploaded documents are embedded in batches.
-- **Secrets:** API keys are never logged. Error messages from providers are logged on the server only.
+- **Secrets:** API keys are stored encrypted, never logged, and shown only masked. For a failed provider call only the error type and status are logged.
 
 ## Changes to Phase 1
 

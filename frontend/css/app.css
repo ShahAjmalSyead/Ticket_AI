@@ -74,6 +74,13 @@ dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .citation { border-left: 3px solid var(--navy); padding: 6px 10px; margin-top: 8px; background: #f7fafc; font-size: 14px; }
 .reasons { color: #744210; margin: 8px 0 0 18px; padding: 0; font-size: 14px; }
 
+.provider { border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; margin-top: 12px; }
+.provider-head, .model-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.provider-head h3 { margin: 0; }
+.model-row { border-top: 1px solid #eee; margin-top: 10px; padding-top: 10px; font-size: 14px; }
+.model-row.active { background: #f0fff4; }
+.buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+
 /* ---- Messages and badges ---- */
 .message { display: none; margin-top: 12px; padding: 8px 10px; border-radius: 4px; font-size: 14px; }
 .message.error { display: block; background: #fed7d7; color: #742a2a; }

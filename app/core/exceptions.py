@@ -7,7 +7,14 @@ class TicketNotFoundError(Exception):
 
 
 class AIProviderError(Exception):
-    """Raised when the AI provider fails or returns an unusable response."""
+    """Raised when the AI provider fails or returns an unusable response.
+
+    retryable is False when trying again cannot help, for example with a wrong API key.
+    """
+
+    def __init__(self, message: str = "", retryable: bool = True):
+        self.retryable = retryable
+        super().__init__(message)
 
 
 class LLMConfigNotFoundError(Exception):
@@ -20,6 +27,17 @@ class LLMConfigNotFoundError(Exception):
 
 class LLMConfigConflictError(Exception):
     """Raised when a saved configuration cannot be changed as requested (duplicate name, or deleting the active one)."""
+
+
+class LLMConfigInvalidError(Exception):
+    """Raised when provider or model settings are incomplete or do not fit together."""
+
+
+class LLMProviderNotFoundError(Exception):
+    """Raised when an AI provider ID does not exist."""
+
+    def __init__(self, provider_id: int):
+        super().__init__(f"AI provider {provider_id} not found")
 
 
 class KnowledgeDocumentNotFoundError(Exception):

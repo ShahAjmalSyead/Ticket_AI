@@ -149,7 +149,7 @@ def test_api_error_becomes_provider_error():
     request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
     p, _ = provider([anthropic.APIConnectionError(request=request)])
 
-    with pytest.raises(AIProviderError, match="Anthropic request failed"):
+    with pytest.raises(AIProviderError, match="Could not connect to Anthropic"):
         p.chat([ChatMessage(role="user", content="hi")], [])
 
 
@@ -186,3 +186,14 @@ def test_invalid_json_from_claude_is_rejected():
 
     with pytest.raises(AIProviderError, match="Anthropic returned an invalid response"):
         TicketAIService(p).analyze("s", "d")
+
+
+def test_another_service_gets_the_standard_request_at_its_own_address():
+    p = AnthropicProvider("key", "other-model", base_url="https://other.example/v1")
+    requests = []
+    reply = response([block("text", text="hi")])
+    assert str(p.client.base_url).rstrip("/") == "https://other.example"
+    p.client = SimpleNamespace(messages=SimpleNamespace(create=lambda **r: requests.append(r) or reply))
+
+    assert p.chat([ChatMessage(role="user", content="hi")], []).text == "hi"
+    assert "betas" not in requests[0] and "fallbacks" not in requests[0]

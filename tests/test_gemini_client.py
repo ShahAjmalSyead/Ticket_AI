@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
+from google.genai import errors
 
 from app.core.exceptions import AIProviderError
 from app.integrations.base import ChatMessage, ToolCall, ToolSpec
@@ -92,3 +93,13 @@ def test_request_failure_is_wrapped_and_hides_api_key():
 
     assert str(info.value) == "Gemini request failed"
     assert "test-key" not in str(info.value)
+
+
+def test_a_wrong_key_is_explained_and_not_retried():
+    details = {"error": {"code": 400, "message": "API key not valid.", "status": "INVALID_ARGUMENT"}}
+    provider = make_provider(error=errors.ClientError(400, details))
+
+    with pytest.raises(AIProviderError, match="Gemini rejected the API key") as info:
+        provider.chat([ChatMessage(role="user", content="hi")], [])
+
+    assert info.value.retryable is False

@@ -9,9 +9,14 @@ from app.api.replies import get_reply_review_service
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.encryption import EncryptionError
-from app.core.exceptions import AIProviderError, ProviderNotConfiguredError, TicketNotFoundError
+from app.core.exceptions import (
+    AIProviderError,
+    LLMConfigInvalidError,
+    ProviderNotConfiguredError,
+    TicketNotFoundError,
+)
 from app.integrations.base import AIProvider
-from app.integrations.factory import build_provider, create_provider, wrap_with_resilience
+from app.integrations.factory import build_provider, wrap_with_resilience
 from app.repositories.knowledge_repository import KnowledgeRepository
 from app.repositories.llm_config_repository import LLMConfigRepository
 from app.repositories.ticket_repository import TicketRepository
@@ -44,13 +49,11 @@ def get_ai_provider(db: Session = Depends(get_db)) -> AIProvider:
         service = LLMConfigService(LLMConfigRepository(db), settings.encryption_key)
         active = service.get_active()
         if active is not None:
-            primary = create_provider(
-                active.provider, service.get_api_key(active), active.model, settings.llm_timeout_seconds
-            )
+            primary = service.build(active, settings.llm_timeout_seconds)
         else:
             primary = build_provider(settings)
         return wrap_with_resilience(primary, settings)
-    except (ProviderNotConfiguredError, EncryptionError) as exc:
+    except (ProviderNotConfiguredError, LLMConfigInvalidError, EncryptionError) as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 
 

@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
@@ -13,8 +14,9 @@ from app.api.llm_config import router as llm_config_router
 from app.api.observability import router as observability_router
 from app.api.replies import router as replies_router
 from app.api.tickets import router as tickets_router
-from app.core.database import Base, engine
+from app.core.database import engine
 from app.core.exceptions import RateLimitExceededError
+from app.core.migrations import init_database
 from app.models import knowledge as _knowledge_model  # noqa: F401  (registers knowledge tables)
 from app.models import llm_config as _llm_config_model  # noqa: F401  (registers the LLM config table)
 from app.models import reply as _reply_model  # noqa: F401  (registers the reply drafts table)
@@ -29,8 +31,8 @@ mimetypes.add_type("text/javascript", ".js")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Create any missing tables when the server starts.
-    Base.metadata.create_all(bind=engine)
+    # Create any missing tables and upgrade older ones when the server starts.
+    init_database(engine)
     yield
 
 
@@ -45,6 +47,13 @@ app = FastAPI(
 async def database_error_handler(request: Request, exc: SQLAlchemyError):
     # Hide database details from the client; log them on the server instead.
     return JSONResponse(status_code=500, content={"detail": "A database error occurred"})
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request: Request, exc: RequestValidationError):
+    # Leave out the rejected input: FastAPI would send it back, and it can hold an API key.
+    errors = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 
 @app.exception_handler(RateLimitExceededError)

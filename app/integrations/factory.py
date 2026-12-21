@@ -6,16 +6,33 @@ from app.integrations.openai_client import OpenAIProvider
 from app.integrations.resilience import ResilientProvider
 
 
-def create_provider(name: str, api_key: str, model: str, timeout_seconds: float = 30.0) -> AIProvider:
-    """Build one provider from a name, key and model."""
+# API format -> the client that speaks it. A new service only needs code here if its API is
+# unlike all of these.
+CLIENTS = {
+    "gemini": GeminiProvider,
+    "openai": OpenAIProvider,
+    "anthropic": AnthropicProvider,
+}
+
+
+def create_provider(
+    name: str,
+    api_key: str,
+    model: str,
+    timeout_seconds: float = 30.0,
+    base_url: str | None = None,
+    api_format: str | None = None,
+    label: str | None = None,
+) -> AIProvider:
+    """Build one provider. Built-in providers use the API format of the same name."""
     name = name.strip().lower()
-    if name == "gemini":
-        return GeminiProvider(api_key, model, timeout_seconds=timeout_seconds)
-    if name == "openai":
-        return OpenAIProvider(api_key, model, timeout_seconds=timeout_seconds)
-    if name == "anthropic":
-        return AnthropicProvider(api_key, model, timeout_seconds=timeout_seconds)
-    raise ProviderNotConfiguredError(f"Unknown LLM provider: {name}")
+    client = CLIENTS.get(api_format or name)
+    if client is None:
+        raise ProviderNotConfiguredError(f"Unknown LLM provider: {name}")
+    provider = client(api_key, model, timeout_seconds=timeout_seconds, base_url=base_url)
+    provider.name = name
+    provider.label = label or provider.label
+    return provider
 
 
 # Provider name -> (label, key setting, model setting) in the .env settings.
@@ -24,6 +41,11 @@ PROVIDER_SETTINGS = {
     "openai": ("OpenAI", "openai_api_key", "openai_model"),
     "anthropic": ("Anthropic", "anthropic_api_key", "anthropic_model"),
 }
+
+
+def default_model(name: str, settings) -> str | None:
+    """The model set in .env for a built-in provider, offered as a suggestion on the page."""
+    return getattr(settings, PROVIDER_SETTINGS[name][2]) if name in PROVIDER_SETTINGS else None
 
 
 def _from_settings(name: str, settings, timeout_seconds: float) -> AIProvider:

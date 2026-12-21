@@ -1,10 +1,10 @@
 from sqlalchemy.orm import Session
 
-from app.models.llm_config import LLMProviderConfig
+from app.models.llm_config import LLMProvider, LLMProviderConfig
 
 
 class LLMConfigRepository:
-    """The only class that reads and writes the llm_provider_configs table."""
+    """The only class that reads and writes AI providers and their saved models."""
 
     def __init__(self, db: Session):
         self.db = db
@@ -39,11 +39,33 @@ class LLMConfigRepository:
         self.db.refresh(config)
         return config
 
-    def save(self, config: LLMProviderConfig) -> LLMProviderConfig:
-        self.db.commit()
-        self.db.refresh(config)
-        return config
+    def get_by_provider(self, slug: str) -> list[LLMProviderConfig]:
+        return self.db.query(LLMProviderConfig).filter_by(provider=slug).order_by(LLMProviderConfig.id).all()
 
-    def delete(self, config: LLMProviderConfig) -> None:
-        self.db.delete(config)
+    def get_providers(self) -> list[LLMProvider]:
+        return self.db.query(LLMProvider).order_by(LLMProvider.id).all()
+
+    def get_provider(self, provider_id: int) -> LLMProvider | None:
+        return self.db.get(LLMProvider, provider_id)
+
+    def get_provider_by_slug(self, slug: str) -> LLMProvider | None:
+        return self.db.query(LLMProvider).filter_by(slug=slug).first()
+
+    def add_provider(self, provider: LLMProvider, first_model: LLMProviderConfig | None) -> LLMProvider:
+        """Save a provider and its first model together, so a failure leaves neither behind."""
+        self.db.add(provider)
+        self.db.flush()
+        if first_model is not None:
+            self.db.add(first_model)
+        self.db.commit()
+        self.db.refresh(provider)
+        return provider
+
+    def save[T: (LLMProvider, LLMProviderConfig)](self, item: T) -> T:
+        self.db.commit()
+        self.db.refresh(item)
+        return item
+
+    def delete(self, item: LLMProvider | LLMProviderConfig) -> None:
+        self.db.delete(item)
         self.db.commit()
