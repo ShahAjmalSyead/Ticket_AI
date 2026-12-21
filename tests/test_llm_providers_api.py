@@ -62,11 +62,12 @@ def web(monkeypatch):
 
 # ---- Providers and models ----
 
-def test_built_in_providers_are_listed_with_a_suggested_model(client):
+def test_built_in_providers_are_listed(client):
     providers = client.get("/api/llm/providers").json()
 
-    assert [p["name"] for p in providers] == ["OpenAI", "Google Gemini", "Groq", "Anthropic Claude"]
-    assert all(p["is_builtin"] and p["suggested_model"] in p["available_models"] for p in providers)
+    assert [p["name"] for p in providers] == ["OpenAI", "Gemini", "Groq", "Anthropic Claude"]
+    assert all(p["is_builtin"] for p in providers)
+    assert providers[1]["suggested_model"]  # from the .env settings
 
 
 def test_a_custom_provider_is_added_with_its_first_model(client):

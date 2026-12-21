@@ -110,7 +110,7 @@ Model names change over time. Check the provider's documentation before you rely
 ```powershell
 pytest -v
 ```
-The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 353 tests, covering every item in the Phase 2 testing requirements.
+The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 343 tests, covering every item in the Phase 2 testing requirements.
 
 ## Run the evaluation
 ```powershell
@@ -188,7 +188,6 @@ To add a page, create the HTML file and its script in `js/pages/`, and add one l
 | POST | `/api/llm/providers` | Add a provider, optionally with its first model |
 | PUT | `/api/llm/providers/{id}` | Change a provider (only the shared API key of a built-in one) |
 | DELETE | `/api/llm/providers/{id}` | Delete a custom provider that has no models left |
-| POST | `/api/llm/providers/{id}/models` | List the chat models an API key can use. The key is not saved |
 | POST | `/api/llm/configurations` | Save a model under a provider |
 | POST | `/api/llm/configurations/test` | Test connection: sends one short message to a saved or unsaved model |
 | GET | `/api/llm/configurations` | List saved configurations (keys masked) |
@@ -202,9 +201,8 @@ To add a page, create the HTML file and its script in `js/pages/`, and add one l
 
 Only one configuration is active at a time. When none is active, the `.env` settings are used.
 
-- **Adding a provider:** on the AI providers page, click **Add New AI Provider**, choose the provider type (OpenAI, Google Gemini, Groq or Anthropic Claude), enter the API key and choose a model. **Save** tests the connection first. If the test fails, you can cancel or save anyway. You can save as many models as you like and switch with **Use this**. Saving a model that is already in the list replaces its key.
-- **The model list:** before a key is entered, the page offers a short list from `app/integrations/model_catalog.py`. With a key, it asks the provider which models that key can use, and leaves out models that cannot answer tickets, such as speech and image models.
-- **Other services:** the page offers the four providers above. Any other OpenAI-compatible service can still be added with `POST /api/llm/providers` (name, `base_url`, `api_key`, `model`), without `/chat/completions` in the base URL. It then appears in the list on the page. A service with an API unlike OpenAI's, Anthropic's and Gemini's needs a new client class in `app/integrations/`.
+- **Adding a model:** on the AI providers page, click **Add New AI Provider**, choose OpenAI, Gemini or Groq, enter the API key, and type the model exactly as in the provider's documentation (for example `gemini-3.5-flash-lite`). **Save** tests the connection first. If the test fails, you can cancel or save anyway. You can save as many models as you like and switch with **Use this**. Saving a model that is already in the list replaces its key.
+- **Other services:** Anthropic Claude is built in and can be added with `POST /api/llm/configurations` (provider `anthropic`). Any other OpenAI-compatible service can be added with `POST /api/llm/providers` (name, `base_url`, `api_key`, `model`), without `/chat/completions` in the base URL. It then appears in the list on the page. A service with an API unlike OpenAI's, Anthropic's and Gemini's needs a new client class in `app/integrations/`.
 - **Keys:** a provider can have one key shared by all its models, and a model can have its own. A saved key is only sent to the address it was saved for, so changing a base URL means entering the key again.
 - **Models:** any model ID can be entered. The model must support tool calling, because ticket analysis uses it. Test connection checks this too.
 - **Access:** the app has no login, so anyone who can open it can change these settings and make the server call an address they enter. Keep it on a trusted network.

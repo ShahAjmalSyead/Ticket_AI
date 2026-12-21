@@ -1,8 +1,9 @@
 import {
-  $, CONFIGS_API, PROVIDERS_API, badge, clearMessage, esc, formData, request, showMessage, whileBusy,
+  $, CONFIGS_API, PROVIDERS_API, badge, clearMessage, esc, request, showMessage, whileBusy,
 } from "../common.js";
 
 const FALLBACK_API = "/api/llm/fallback";
+const EXAMPLES = { openai: "gpt-6.2-sol", gemini: "gemini-3.5-flash-lite", groq: "openai/gpt-oss-120b" };
 
 const form = $("add-form");
 const fields = form.elements;
@@ -15,7 +16,12 @@ const allModels = () => providers.flatMap(p => p.models);
 // ---- The saved models ----
 
 async function load() {
-  providers = await request("GET", PROVIDERS_API);
+  try {
+    providers = await request("GET", PROVIDERS_API);
+  } catch (err) {
+    if (err.message !== "Not Found") throw err;
+    throw new Error("The server is running an older version of the app. Stop it, start it again, then reload this page.");
+  }
   const models = allModels();
   $("env-note").hidden = models.some(m => m.is_active);
   $("model-list").innerHTML = models.map(modelRow).join("");
@@ -101,12 +107,14 @@ function openForm(model = null) {
   clearMessage("form-message");
   clearMessage("page-message");
   $("form-title").textContent = model ? `Change the API key of ${label(model)}` : "Add New AI Provider";
-  // New models belong to a built-in provider. Others, saved earlier, stay in the list above.
-  const choices = providers.filter(p => p.is_builtin || p.slug === model?.provider);
-  fields.provider.innerHTML = `<option value="">Choose a provider</option>` +
-    choices.map(p => `<option value="${esc(p.slug)}">${esc(p.name)}</option>`).join("");
-  fields.provider.value = model?.provider || "";
-  fields.provider.disabled = Boolean(model);
+  fields.provider.querySelector("[data-saved]")?.remove();
+  if (model) {
+    // It can belong to a provider that is not offered for new models.
+    fields.provider.insertAdjacentHTML("beforeend",
+      `<option data-saved selected value="${esc(model.provider)}">${esc(model.provider_name)}</option>`);
+    fields.model.value = model.model;
+  }
+  fields.provider.disabled = fields.model.readOnly = Boolean(model);
   showProvider();
   $("add-section").hidden = false;
   $("add-section").scrollIntoView({ block: "nearest" });
@@ -120,56 +128,23 @@ function closeForm() {
 }
 
 function showProvider() {
-  const provider = chosenProvider();
-  const savedKey = !keyModel && provider?.api_key_masked;
-  fields.api_key.placeholder = savedKey ? `Leave empty to use the saved key (${savedKey})` : "";
+  const savedKey = !keyModel && chosenProvider()?.api_key_masked;
   fields.api_key.required = !savedKey;
-  if (keyModel) {
-    showModels([keyModel.model], "");
-    fields.model.disabled = true;
-  } else {
-    showModels(provider?.available_models || [], provider ? "Enter your API key to see every model it can use." : "");
-    loadModels();
-  }
+  fields.api_key.placeholder = savedKey
+    ? `Leave empty to use the saved key (${savedKey})` : "Paste or type your API key";
+  fields.model.placeholder = `e.g. ${EXAMPLES[fields.provider.value] || ""}`;
 }
 
-function showModels(models, hint) {
-  const before = fields.model.value;
-  fields.model.innerHTML = models.length
-    ? models.map(m => `<option>${esc(m)}</option>`).join("")
-    : `<option value="">Choose a provider first</option>`;
-  if (models.includes(before)) fields.model.value = before;
-  fields.model.disabled = models.length === 0;
-  $("model-hint").textContent = hint;
-}
-
-// Asks the provider which models the key can use. The key goes to our server only for this, and is not saved.
-let lastRequest = 0;
-async function loadModels() {
-  const current = ++lastRequest;
-  const provider = chosenProvider();
-  const api_key = fields.api_key.value.trim();
-  if (keyModel || !provider || !(api_key || provider.api_key_masked)) return;
-  $("model-hint").textContent = "Loading the models for this key...";
-  let hint;
-  let models = provider.available_models;
-  try {
-    const result = await request("POST", `${PROVIDERS_API}/${provider.id}/models`, api_key ? { api_key } : {});
-    models = result.models;
-    hint = result.live ? `${models.length} models available for this key.` : result.message;
-  } catch (err) {
-    hint = err.message;
-  }
-  if (current === lastRequest && !keyModel) showModels(models, hint);  // else the form changed meanwhile
-}
-
-let typing;
-fields.api_key.addEventListener("input", () => {
-  clearTimeout(typing);
-  typing = setTimeout(loadModels, 600);
-});
 fields.provider.addEventListener("change", showProvider);
-$("add-btn").addEventListener("click", () => openForm());
+// Without the saved providers nothing can be added, so any problem is shown instead of the form.
+$("add-btn").addEventListener("click", (e) => whileBusy(e.target, async () => {
+  try {
+    if (!providers.length) await load();
+    openForm();
+  } catch (err) {
+    showMessage("page-message", err.message, "error");
+  }
+}));
 $("cancel-btn").addEventListener("click", closeForm);
 
 // Tries the connection. If it fails, the user decides whether to save anyway. Returns null to stop.
@@ -187,7 +162,7 @@ async function tryConnection(body) {
 form.addEventListener("submit", (e) => {
   e.preventDefault();
   clearMessage("form-message");
-  const { model } = formData(form);
+  const model = fields.model.value.trim();
   const api_key = fields.api_key.value.trim();
   const provider = chosenProvider();
   const key = api_key ? { api_key } : {};

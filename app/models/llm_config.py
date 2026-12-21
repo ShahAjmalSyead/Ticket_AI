@@ -32,10 +32,10 @@ class LLMProvider(Base):
     )
 
 
-# The provider types offered in the AI providers form, in this order.
+# Added to every database. The page offers OpenAI, Gemini and Groq for new models.
 BUILTIN_PROVIDERS = [
     {"slug": "openai", "name": "OpenAI", "api_format": "openai", "base_url": None},
-    {"slug": "gemini", "name": "Google Gemini", "api_format": "gemini", "base_url": None},
+    {"slug": "gemini", "name": "Gemini", "api_format": "gemini", "base_url": None},
     {"slug": "groq", "name": "Groq", "api_format": "openai", "base_url": "https://api.groq.com/openai/v1"},
     {"slug": "anthropic", "name": "Anthropic Claude", "api_format": "anthropic", "base_url": None},
 ]

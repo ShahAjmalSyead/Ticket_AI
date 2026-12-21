@@ -30,16 +30,19 @@
     <section id="add-section" hidden>
       <h2 id="form-title">Add New AI Provider</h2>
       <form id="add-form">
-        <label>Provider Type
-          <select name="provider" required></select>
+        <label>Model Name
+          <select name="provider">
+            <option value="openai">OpenAI</option>
+            <option value="gemini">Gemini</option>
+            <option value="groq">Groq</option>
+          </select>
         </label>
         <label>API Key
-          <input name="api_key" type="password" maxlength="300" autocomplete="new-password" />
+          <input name="api_key" type="password" maxlength="300" autocomplete="new-password" placeholder="Paste or type your API key" />
         </label>
-        <label>Model
-          <select name="model" required></select>
+        <label>API Model
+          <input name="model" required maxlength="100" autocomplete="off" />
         </label>
-        <p id="model-hint" class="muted" role="status"></p>
         <div class="actions">
           <button type="submit" id="save-btn">Save</button>
           <button type="button" class="secondary" id="cancel-btn">Cancel</button>

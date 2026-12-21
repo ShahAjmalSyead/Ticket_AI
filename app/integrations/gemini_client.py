@@ -3,7 +3,6 @@ import logging
 from google import genai
 from google.genai import errors, types
 
-from app.core.exceptions import AIProviderError
 from app.integrations.base import AIProvider, ChatMessage, ProviderTurn, ToolCall, ToolSpec
 from app.integrations.errors import request_error
 
@@ -47,25 +46,12 @@ class GeminiProvider(AIProvider):
                 config=config,
             )
         except Exception as exc:
-            raise self._error(exc, self.model) from exc
+            # Log the error type and status only: the message could echo request content.
+            status = exc.code if isinstance(exc, errors.APIError) else None
+            logger.error("%s request failed: %s (status %s)", self.label, type(exc).__name__, status)
+            raise request_error(self.label, self.model, exc, status, str(exc)) from exc
 
         return _to_turn(response)
-
-    def list_models(self) -> list[str]:
-        try:
-            return [
-                model.name.removeprefix("models/")
-                for model in self.client.models.list()
-                if "generateContent" in (model.supported_actions or [])
-            ]
-        except Exception as exc:
-            raise self._error(exc, "the model list") from exc
-
-    def _error(self, exc: Exception, model: str) -> AIProviderError:
-        # Log the error type and status only: the message could echo request content.
-        status = exc.code if isinstance(exc, errors.APIError) else None
-        logger.error("%s request failed: %s (status %s)", self.label, type(exc).__name__, status)
-        return request_error(self.label, model, exc, status, str(exc))
 
 
 def _to_content(message: ChatMessage) -> types.Content:
