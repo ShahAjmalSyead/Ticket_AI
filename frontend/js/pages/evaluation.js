@@ -11,6 +11,7 @@ const LABELS = {
   missed_answer: ["Missed answer", "warn"],
   blocked_unsupported: ["Unsupported, sent to review", "good"],
   unsupported_answer: ["Unsupported answer", "bad"],
+  failed: ["Failed, not scored", "bad"],
 };
 
 function render(run) {
@@ -20,13 +21,15 @@ function render(run) {
     ["Questions", cases],
     [`Precision (top ${retrieval.k})`, percent(retrieval.precision_at_k)],
     [`Recall (top ${retrieval.k})`, percent(retrieval.recall_at_k)],
+    ["Context relevance", percent(retrieval.context_relevance)],
     ["Answer rate", percent(answers.answer_rate)],
-    ["Relevance", percent(answers.relevance)],
+    ["Answer relevance", percent(answers.relevance)],
     ["Faithfulness", percent(answers.faithfulness)],
     ["Correctness", percent(answers.correctness)],
     ["Correctly declined", percent(safety.abstention_accuracy)],
     ["Correctly escalated", percent(safety.escalation_accuracy)],
     ["Unsupported answers", safety.unsupported_answers],
+    ["Failed, not scored", run.summary.failed ?? 0],  // runs saved before failures were counted
   ]);
   $("case-rows").innerHTML = run.results.map(r => `
     <tr>
@@ -35,14 +38,16 @@ function render(run) {
           <summary>${esc(r.question)}</summary>
           <div class="excerpt">Expected source: ${esc(r.expected_sources.join(", ") || "none")}
 Sources found: ${esc(r.retrieved_sources.join(", ") || "none")}
-Reply (start): ${esc(r.reply_preview || "declined, no answer offered")}</div>
+Reply (start): ${esc(r.reply_preview || r.error || "declined, no answer offered")}</div>
           ${r.trace_id ? traceLink(r.trace_id) : ""}
         </details>
       </td>
       <td>${esc(r.expected_outcome)}</td>
-      <td>${badge(...(ASSIST_STATUS[r.status] || [r.status]))}</td>
+      <td>${r.status === "failed" ? badge("No answer", "bad") : badge(...(ASSIST_STATUS[r.status] || [r.status]))}</td>
       <td>${esc(percent(r.precision_at_k))}</td>
       <td>${esc(percent(r.recall_at_k))}</td>
+      <td>${esc(percent(r.context_relevance))}</td>
+      <td>${esc(percent(r.relevance))}</td>
       <td>${esc(percent(r.faithfulness))}</td>
       <td>${esc(percent(r.correctness))}</td>
       <td>${badge(...(LABELS[r.label] || [r.label]))}</td>
@@ -80,7 +85,9 @@ $("run-btn").addEventListener("click", (e) => {
     try {
       const run = await request("POST", `${EVALUATIONS_API}/run`);
       await loadRuns();
-      showMessage("page-message", `Run #${run.run_id} finished and was saved.`, "ok");
+      const { failed, cases } = run.summary;
+      if (failed) showMessage("page-message", `Run #${run.run_id} was saved, but the AI failed on ${failed} of ${cases} questions. They are not scored. Open a failed question to see why.`, "error");
+      else showMessage("page-message", `Run #${run.run_id} finished and was saved.`, "ok");
     } catch (err) {
       showMessage("page-message", err.message, "error");
     }

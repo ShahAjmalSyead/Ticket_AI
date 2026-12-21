@@ -66,7 +66,7 @@ function renderDraft(a) {
   const citations = a.citations.map(c => `
     <div class="citation">
       <strong>[S${esc(c.source_number)}] ${esc(c.title)}</strong>
-      <div class="muted">${esc(c.filename)}</div>
+      <div class="muted">${esc(c.filename)}${c.relevance_score == null ? "" : ` · match ${c.relevance_score.toFixed(2)}`}</div>
       <div class="excerpt">${esc(c.excerpt)}</div>
     </div>`).join("");
 

@@ -22,6 +22,9 @@ class KnowledgeRepository:
     def get_by_id(self, document_id: int) -> KnowledgeDocument | None:
         return self.db.get(KnowledgeDocument, document_id)
 
+    def has_documents(self) -> bool:
+        return self.db.query(KnowledgeDocument.id).first() is not None
+
     def get_by_filename(self, filename: str) -> KnowledgeDocument | None:
         return self.db.query(KnowledgeDocument).filter(KnowledgeDocument.filename == filename).first()
 

@@ -9,6 +9,7 @@ async function load() {
     const m = await request("GET", METRICS_API);
     $("totals").innerHTML = tiles([
       ["Requests", count(m.requests)],
+      ["AI calls (with retries)", count(m.ai_calls)],
       ["Errors", `${count(m.errors)} (${percent(m.error_rate)})`],
       ["Average time", seconds(m.average_latency_ms)],
       ["95th percentile time", seconds(m.p95_latency_ms)],
@@ -22,10 +23,11 @@ async function load() {
         <td>${esc(model)}</td>
         <td>${count(entry.requests)}</td>
         <td>${count(entry.errors)}</td>
+        <td>${seconds(entry.average_latency_ms)}</td>
         <td>${count(entry.input_tokens)}</td>
         <td>${count(entry.output_tokens)}</td>
         <td>${cost(entry.estimated_cost)}</td>
-      </tr>`).join("") || `<tr><td colspan="6" class="muted">No AI requests recorded yet.</td></tr>`;
+      </tr>`).join("") || `<tr><td colspan="7" class="muted">No AI requests recorded yet.</td></tr>`;
     $("by-status").innerHTML = breakdown(m.by_status, key => (TRACE_STATUS[key] || [key])[0]);
     $("by-prompt").innerHTML = breakdown(m.by_prompt_version, key => key);
   } catch (err) {

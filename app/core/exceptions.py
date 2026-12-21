@@ -40,6 +40,13 @@ class LLMProviderNotFoundError(Exception):
         super().__init__(f"AI provider {provider_id} not found")
 
 
+class EmptyKnowledgeBaseError(Exception):
+    """An evaluation was started with no documents to search."""
+
+    def __init__(self):
+        super().__init__("The knowledge base is empty. Upload documents before running an evaluation")
+
+
 class KnowledgeDocumentNotFoundError(Exception):
     """Raised when a knowledge document ID does not exist."""
 

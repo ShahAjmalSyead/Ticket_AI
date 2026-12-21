@@ -5,13 +5,18 @@ from pypdf import PdfReader
 
 from app.core.exceptions import InvalidDocumentError, UnsupportedFileTypeError
 
-TEXT_EXTENSIONS = {".txt", ".md"}
+TEXT_EXTENSIONS = {".txt", ".md", ".markdown"}
 PDF_EXTENSION = ".pdf"
 SUPPORTED_EXTENSIONS = TEXT_EXTENSIONS | {PDF_EXTENSION}
 
 
 def extract_text(filename: str, data: bytes) -> str:
     """Return the readable text of an uploaded PDF, TXT or Markdown file."""
+    # Text from a PDF can contain NUL characters. They carry no meaning and PostgreSQL refuses them.
+    return _read(filename, data).replace("\x00", "")
+
+
+def _read(filename: str, data: bytes) -> str:
     extension = Path(filename).suffix.lower()
 
     if extension in TEXT_EXTENSIONS:

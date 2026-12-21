@@ -287,6 +287,7 @@ def _citation_builder(sources: list[Candidate]):
             title=candidate.title,
             filename=candidate.filename,
             excerpt=candidate.content[:EXCERPT_CHARS],
+            relevance_score=candidate.rerank_score,
         )
 
     return build

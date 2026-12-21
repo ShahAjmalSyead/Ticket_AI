@@ -41,8 +41,12 @@ class KnowledgeService:
         if len(data) > MAX_UPLOAD_BYTES:
             raise FileTooLargeError("The file is larger than 5 MB")
 
+        title = title.replace("\x00", "").strip()
+        if not title:
+            raise InvalidDocumentError("The title is empty")
+
         # Keep only the file name, never a folder path from the client.
-        safe_name = Path(filename or "").name[:255]
+        safe_name = Path((filename or "").replace("\x00", "")).name[:255]
         text = extract_text(safe_name, data)  # raises if the type is unsupported
         chunks = chunk_text(text)
         if not chunks:

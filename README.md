@@ -110,7 +110,7 @@ Model names change over time. Check the provider's documentation before you rely
 ```powershell
 pytest -v
 ```
-The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 321 tests, covering every item in the Phase 2 testing requirements.
+The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 335 tests, covering every item in the Phase 2 testing requirements.
 
 ## Run the evaluation
 ```powershell
@@ -179,7 +179,7 @@ To add a page, create the HTML file and its script in `js/pages/`, and add one l
 | GET | `/api/llm/traces` | Recorded AI requests, newest first. Filters: `ticket_id`, `operation`, `status`, `prompt_version`; pages: `limit`, `offset` |
 | GET | `/api/llm/traces/{id}` | One request step by step, with its quality scores |
 | GET | `/api/llm/prompts` | Every prompt version with its exact wording |
-| GET | `/api/llm/metrics` | Requests, errors, latency (average and p95), tokens, estimated cost, cache hit rate, counts by status, model and prompt version |
+| GET | `/api/llm/metrics` | Requests, AI calls (tool rounds, retries and fallback included), errors, latency (average, p95 and per model), tokens, estimated cost, cache hit rate, counts by status, model and prompt version |
 
 ### AI providers and models
 | Method | Endpoint | Purpose |
@@ -317,8 +317,9 @@ Prompts live in `app/services/prompts.py`, keyed by version: `ticket_analysis` f
 | Metric | How it is computed |
 |---|---|
 | Precision@3, Recall@3 | Retrieval only, top 3 chunks. Precision is the share of those chunks from an expected document. Recall is the share of expected documents found |
+| Context relevance | Average share of the question's key words found in each of the top 3 chunks. Averaged over the questions that have an expected document |
 | Answer rate | Share of cases where the assistant gave a verified answer |
-| Relevance | Share of the question's key words that the reply mentions |
+| Answer relevance | Share of the question's key words that the reply mentions |
 | Faithfulness (groundedness) | Share of the reply's key words that appear in the cited sources |
 | Correctness | Word-overlap F1 between the reply and the reference answer |
 | Abstention accuracy | For cases the knowledge base cannot answer: share correctly declined |
@@ -327,9 +328,11 @@ Prompts live in `app/services/prompts.py`, keyed by version: `ticket_analysis` f
 
 Relevance, faithfulness and correctness are averaged over the questions the assistant answered. Declined questions are not scored, because a declined question has no answer to score. The answer rate and abstention accuracy cover them.
 
-Each case gets one label: `good`, `weak_retrieval`, `missed_answer`, `unsupported_answer`, `blocked_unsupported` (the AI made something up and the checks sent it to review), `correct_abstention`, or `correct_escalation`.
+Each case gets one label: `good`, `weak_retrieval`, `missed_answer`, `unsupported_answer`, `blocked_unsupported` (the AI made something up and the checks sent it to review), `correct_abstention`, `correct_escalation`, or `failed`.
 
-**Limitations of these metrics.** Relevance, faithfulness and correctness are word-overlap measures. They run offline, free and repeatably. They also undercount an accurate answer that paraphrases the source. The `unsupported_answer` label therefore means "a verified answer with low word overlap", not "a proven wrong answer". Reading the examples in the report is the way to tell which is which. An LLM-as-judge evaluator (for example RAGAS) would be more accurate, but it costs a model call per metric. It is the next step, and the dataset and runner are ready for it.
+**Failures.** If the AI does not answer, or its answer cannot be read, the question is labelled `failed` and is not scored. It is counted in `summary.failed` and its `error` says why. An outage therefore never looks like a correct refusal. After 3 failures in a row the remaining questions are not sent to the AI. The search scores are still measured, because search does not need the AI. A run on an empty knowledge base is refused with `409`.
+
+**Limitations of these metrics.** Context relevance, answer relevance, faithfulness and correctness are word-overlap measures. They run offline, free and repeatably. They also undercount an accurate answer that paraphrases the source. The `unsupported_answer` label therefore means "a verified answer with low word overlap", not "a proven wrong answer". Reading the examples in the report is the way to tell which is which. An LLM-as-judge evaluator (for example RAGAS) would be more accurate, but it costs a model call per metric. It is the next step, and the dataset and runner are ready for it.
 
 ### Latest run (`evaluation/reports/latest.md`)
 Run on the sample knowledge base with the configured Gemini model. This run used the first version of the dataset (13 cases), before the two `hard_paraphrase` cases were added. Its report also counted the three declined questions as 0 for relevance and faithfulness. The table below leaves them out, as the evaluator does now, so those two values are higher than in `latest.md`:

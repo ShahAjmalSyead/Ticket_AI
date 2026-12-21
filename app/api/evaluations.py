@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import enforce_rate_limit
 from app.api.tickets import get_grounded_assist
 from app.core.database import get_db
+from app.core.exceptions import EmptyKnowledgeBaseError
 from app.repositories.trace_repository import EvaluationRepository
 from app.services.evaluation_service import DEFAULT_DATASET, run_and_store, stored_run
 from app.services.grounded_assist_service import GroundedAssistService
@@ -19,8 +20,12 @@ def run_evaluation(
     """Run the RAG evaluation dataset against the current knowledge base and store the result.
 
     This calls the configured AI provider once per case, so it costs money on a paid provider.
+    Questions the AI could not process are labelled "failed", counted in summary.failed, and not scored.
     """
-    return run_and_store(db, service.retriever, service, DEFAULT_DATASET)
+    try:
+        return run_and_store(db, service.retriever, service, DEFAULT_DATASET)
+    except EmptyKnowledgeBaseError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
 
 
 @router.get("/runs")

@@ -145,6 +145,11 @@ def test_examples_get_the_label_they_illustrate():
 
 def test_stored_runs_can_be_read_back(client):
     assert client.get("/api/evaluations/runs").json() == []
+    client.post(
+        "/api/knowledge/documents",
+        files={"file": ("faq.txt", b"Reset your password from the sign-in page.")},
+        data={"title": "FAQ", "document_type": "FAQ", "category": "Account"},
+    )
     app.dependency_overrides[get_ai_provider] = lambda: NoAnswerProvider()
     first = client.post("/api/evaluations/run").json()
     second = client.post("/api/evaluations/run").json()

@@ -31,6 +31,7 @@ class Citation(BaseModel):
     title: str
     filename: str
     excerpt: str
+    relevance_score: float | None = None  # 0 to 1, as in search. None in drafts saved before it existed
 
 
 class AssistResponse(BaseModel):

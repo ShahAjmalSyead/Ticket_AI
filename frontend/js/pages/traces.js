@@ -7,7 +7,7 @@ const PAGE_SIZE = 50;
 const OPERATIONS = { analyze: "Ticket analysis", assist: "Grounded reply", evaluation: "Evaluation" };
 const STEPS = { retrieval: "Retrieval", rerank: "Reranking", generation: "AI answer", tool: "Tool call" };
 const SCORES = {
-  relevance: "Relevance", faithfulness: "Faithfulness", correctness: "Correctness",
+  context_relevance: "Context relevance", relevance: "Answer relevance", faithfulness: "Faithfulness", correctness: "Correctness",
   precision_at_k: "Search precision", recall_at_k: "Search recall",
 };
 

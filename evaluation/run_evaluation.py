@@ -55,6 +55,8 @@ def main() -> int:
         print(f"Evaluation run {run['run_id']} on {run['dataset']} ({summary['cases']} cases)")
         print(f"  Precision@{summary['retrieval']['k']}: {summary['retrieval']['precision_at_k']}")
         print(f"  Recall@{summary['retrieval']['k']}:    {summary['retrieval']['recall_at_k']}")
+        print(f"  Context relevance: {summary['retrieval']['context_relevance']}")
+        print(f"  Failed (not scored): {summary['failed']}")
         print(f"  Faithfulness:      {summary['answers']['faithfulness']}")
         print(f"  Correctness (F1):  {summary['answers']['correctness']}")
         print(f"  Abstention accuracy: {summary['safety']['abstention_accuracy']}")
