@@ -46,6 +46,13 @@
     .citation { border-left: 3px solid #1f3a5f; padding: 6px 10px; margin-top: 8px; background: #f7fafc; }
     .citation .excerpt { color: #555; font-size: 13px; margin-top: 4px; white-space: pre-wrap; }
     .reasons { color: #744210; margin: 6px 0 0 18px; padding: 0; }
+    .review { margin-top: 12px; }
+    .review textarea { min-height: 140px; }
+    .review .row { display: flex; gap: 8px; }
+    .history { margin-top: 16px; font-size: 14px; }
+    .status-approved { background: #c6f6d5; color: #22543d; }
+    .status-rejected { background: #fed7d7; color: #742a2a; }
+    .status-pending { background: #feebc8; color: #7b341e; }
     .approval { font-size: 13px; color: #555; margin-top: 10px; }
     .result { border-bottom: 1px solid #eee; padding: 8px 0; }
     .result .excerpt { color: #555; font-size: 13px; white-space: pre-wrap; margin-top: 4px; }
@@ -192,6 +199,7 @@
         </div>
         <div id="details-message" class="message"></div>
         <div id="assist-panel"></div>
+        <div id="reply-history"></div>
       </section>
 
       <!-- Knowledge base documents (/api/knowledge/documents) -->
@@ -312,10 +320,15 @@
     async function showDetails(id) {
       selectedId = id;
       clearMessage("details-message");
+      // Never leave another ticket's draft on screen, where it could be approved by mistake.
+      document.getElementById("assist-panel").innerHTML = "";
+      document.getElementById("reply-history").innerHTML = "";
       try {
         const t = await request("GET", `${API}/${id}`);
+        if (selectedId !== id) return;  // another ticket was opened meanwhile
         renderDetails(t);
         loadTickets();
+        loadReplies(id);
       } catch (err) {
         showMessage("details-message", err.message, "error");
       }
@@ -424,6 +437,87 @@
       insufficient_evidence: "Not in knowledge base",
     };
 
+    // The agent edits this text and approves it. The [S1] source marks are for the agent
+    // only, so they are left out of the customer's reply.
+    function renderReviewForm(a) {
+      if (!a.reply_id) return "";
+      const draft = a.status === "insufficient_evidence" ? "" : (a.suggested_response || a.unverified_draft || "");
+      const text = draft.replace(/\s*\[S\d+\]/g, "");
+      return `
+        <form class="review" id="review-form" data-reply-id="${a.reply_id}">
+          <h3>Agent review</h3>
+          <label>Reply to the customer
+            <textarea name="final_response" maxlength="10000" placeholder="Write the reply yourself">${text ? esc(text) : ""}</textarea>
+          </label>
+          <label>Your name
+            <input name="agent_name" required maxlength="100" />
+          </label>
+          <label>Note (saved only when you reject)
+            <input name="note" maxlength="1000" />
+          </label>
+          <div class="row">
+            <button type="submit" value="approve">Approve reply</button>
+            <button type="submit" value="reject" class="danger">Reject draft</button>
+          </div>
+        </form>`;
+    }
+
+    document.getElementById("assist-panel").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearMessage("details-message");
+      const ticketId = selectedId;
+      const form = e.target;
+      const action = e.submitter && e.submitter.value === "reject" ? "reject" : "approve";
+      const data = Object.fromEntries(new FormData(form).entries());
+      if (action === "approve" && !data.final_response.trim()) {
+        showMessage("details-message", "Write the reply before approving it.", "error");
+        return;
+      }
+      const body = action === "approve"
+        ? { agent_name: data.agent_name, final_response: data.final_response }
+        : { agent_name: data.agent_name, note: data.note || null };
+      const buttons = form.querySelectorAll("button");
+      buttons.forEach(b => { b.disabled = true; });
+      try {
+        await request("POST", `${API}/${ticketId}/replies/${form.dataset.replyId}/${action}`, body);
+        if (selectedId !== ticketId) return;
+        document.getElementById("assist-panel").innerHTML = "";
+        showMessage("details-message", action === "approve"
+          ? "Reply approved. It has not been sent: copy it from the review history and send it to the customer."
+          : "Draft rejected.", "ok");
+        loadReplies(ticketId);
+      } catch (err) {
+        if (selectedId === ticketId) showMessage("details-message", err.message, "error");
+        buttons.forEach(b => { b.disabled = false; });
+      }
+    });
+
+    // Shows the draft still waiting for review (if any) and the past decisions.
+    async function loadReplies(ticketId) {
+      try {
+        const replies = await request("GET", `${API}/${ticketId}/replies`);
+        if (selectedId !== ticketId) return;
+        const pending = replies.find(r => r.status === "pending");
+        if (pending && !document.getElementById("review-form")) {
+          renderAssist({ ...pending.draft, reply_id: pending.id });
+        }
+        const reviewed = replies.filter(r => r.status === "approved" || r.status === "rejected");
+        document.getElementById("reply-history").innerHTML = reviewed.length ? `
+          <div class="history">
+            <h3>Review history</h3>
+            ${reviewed.map(r => `
+              <div class="result">
+                <span class="badge status-${esc(r.status)}">${esc(r.status)}</span>
+                by ${esc(r.reviewed_by)} <span class="muted">${esc(new Date(r.reviewed_at).toLocaleString())}</span>
+                ${r.final_response ? `<div class="reply">${esc(r.final_response)}</div>` : ""}
+                ${r.review_note ? `<div class="muted">Note: ${esc(r.review_note)}</div>` : ""}
+              </div>`).join("")}
+          </div>` : "";
+      } catch (err) {
+        if (selectedId === ticketId) showMessage("details-message", err.message, "error");
+      }
+    }
+
     function renderAssist(a) {
       const reasons = (a.review_reasons || []).map(r => `<li>${esc(r)}</li>`).join("");
       const citations = (a.citations || []).map(c => `
@@ -455,21 +549,23 @@
           ${reasons ? `<ul class="reasons">${reasons}</ul>` : ""}
           ${citations ? `<h3 style="margin-top:12px">Sources</h3>${citations}` : ""}
           <div class="details"><dl style="margin-top:12px">${meta}</dl></div>
-          <p class="approval">Nothing is sent to the customer automatically. Review the reply, edit it if needed, then send it yourself.
+          ${renderReviewForm(a)}
+          <p class="approval">Nothing is sent to the customer automatically. A support agent must review and approve the reply, then send it.
             <span class="muted">Trace #${esc(a.trace_id)} · ${esc(a.provider)} ${esc(a.model)} · ${esc(a.prompt_version)}</span></p>
         </div>`;
     }
 
     document.getElementById("assist-btn").addEventListener("click", async () => {
       if (!selectedId) return;
+      const ticketId = selectedId;
       clearMessage("details-message");
       document.getElementById("assist-panel").innerHTML = "";
       setBusy("assist-btn", true, "Draft grounded reply");
       try {
-        const a = await request("POST", `${API}/${selectedId}/assist`, {});
-        renderAssist(a);
+        const a = await request("POST", `${API}/${ticketId}/assist`, {});
+        if (selectedId === ticketId) renderAssist(a);
       } catch (err) {
-        showMessage("details-message", err.message, "error");
+        if (selectedId === ticketId) showMessage("details-message", err.message, "error");
       } finally {
         setBusy("assist-btn", false, "Draft grounded reply");
       }

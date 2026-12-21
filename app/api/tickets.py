@@ -5,6 +5,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import enforce_rate_limit, get_cache_dependency, get_embedder
+from app.api.replies import get_reply_review_service
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.encryption import EncryptionError
@@ -22,6 +23,7 @@ from app.services.cache import CacheBackend
 from app.services.embeddings import Embedder
 from app.services.grounded_assist_service import GroundedAssistService
 from app.services.llm_config_service import LLMConfigService
+from app.services.reply_review_service import ReplyReviewService
 from app.services.retrieval import HybridRetriever
 from app.services.ticket_service import TicketService
 from app.services.tracing import parse_pricing
@@ -145,20 +147,23 @@ def assist_ticket(
     body: AssistRequest | None = None,
     db: Session = Depends(get_db),
     service: GroundedAssistService = Depends(get_grounded_assist),
+    reviews: ReplyReviewService = Depends(get_reply_review_service),
 ):
     """Draft a grounded reply from the knowledge base, with citations.
 
-    Nothing is sent to the customer. The support agent reviews the reply first.
+    Nothing is sent to the customer. The draft is saved as pending until a support
+    agent approves or rejects it (see /replies).
     """
     ticket = _load_ticket_or_404(db, ticket_id)
     options = body or AssistRequest()
-    return service.assist(
+    result = service.assist(
         ticket.id,
         ticket.subject,
         ticket.description,
         category=options.category,
         document_type=options.document_type,
     )
+    return reviews.save_draft(ticket_id, result)
 
 
 @router.post(
@@ -170,6 +175,7 @@ def assist_ticket_stream(
     body: AssistRequest | None = None,
     db: Session = Depends(get_db),
     service: GroundedAssistService = Depends(get_grounded_assist),
+    reviews: ReplyReviewService = Depends(get_reply_review_service),
 ):
     """The same as /assist, sent as server-sent events.
 
@@ -187,6 +193,7 @@ def assist_ticket_stream(
             category=options.category,
             document_type=options.document_type,
         )
+        result = reviews.save_draft(ticket_id, result)
         yield _sse("status", {"status": result.status, "citations": len(result.citations)})
         text = result.suggested_response or ""
         for word in text.split(" "):

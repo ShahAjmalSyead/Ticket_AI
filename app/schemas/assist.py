@@ -62,3 +62,4 @@ class AssistResponse(BaseModel):
     model: str | None
     trace_id: int
     requires_agent_approval: bool = True
+    reply_id: int | None = None  # the saved draft to approve or reject; None in evaluations

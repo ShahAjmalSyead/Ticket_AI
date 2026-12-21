@@ -52,3 +52,21 @@ class RateLimitExceededError(Exception):
     def __init__(self, retry_after_seconds: int):
         self.retry_after_seconds = retry_after_seconds
         super().__init__(f"Too many requests. Try again in {retry_after_seconds} seconds.")
+
+
+class ReplyNotFoundError(Exception):
+    """Raised when a reply draft does not exist for the given ticket."""
+
+    def __init__(self, reply_id: int):
+        super().__init__(f"Reply draft {reply_id} not found")
+
+
+class ReplyNotPendingError(Exception):
+    """Raised when a reply draft was already reviewed or replaced."""
+
+    def __init__(self, reply_id: int, status: str):
+        super().__init__(f"Reply draft {reply_id} is already {status}")
+
+
+class ReplyNotApprovableError(Exception):
+    """Raised when the text to approve is not a real reply."""

@@ -65,7 +65,7 @@ tests/                    automated tests (no live AI calls)
    python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
    ```
    Keep a backup of this key. If it is lost, saved API keys cannot be decrypted.
-6. Start the server. Tables are created automatically on startup. The new Phase 2 tables are `knowledge_embeddings`, `llm_traces` and `evaluation_runs`.
+6. Start the server. Tables are created automatically on startup. The new Phase 2 tables are `knowledge_embeddings`, `llm_traces`, `evaluation_runs` and `reply_drafts`.
    ```powershell
    uvicorn app.main:app --reload
    ```
@@ -101,7 +101,7 @@ Model names change over time. Check the provider's documentation before you rely
 ```powershell
 pytest -v
 ```
-The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 194 tests, covering every item in the Phase 2 testing requirements.
+The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 208 tests, covering every item in the Phase 2 testing requirements.
 
 ## Run the evaluation
 ```powershell
@@ -122,6 +122,9 @@ This runs the 13 cases in `evaluation/datasets/rag_eval.json` against the knowle
 | POST | `/api/tickets/{id}/analyze` | Classify a ticket with the active AI provider. The AI can call `lookup_ticket` and `search_knowledge` while it works |
 | POST | `/api/tickets/{id}/assist` | **Draft a grounded reply with citations.** Does not change the ticket |
 | POST | `/api/tickets/{id}/assist/stream` | The same, as server-sent events |
+| GET | `/api/tickets/{id}/replies` | Every AI draft for the ticket and its review, newest first |
+| POST | `/api/tickets/{id}/replies/{reply_id}/approve` | Approve a draft: send `agent_name` and the final (possibly edited) `final_response` |
+| POST | `/api/tickets/{id}/replies/{reply_id}/reject` | Reject a draft: send `agent_name` and an optional `note` |
 
 ### Knowledge base
 | Method | Endpoint | Purpose |
@@ -173,13 +176,14 @@ Example response (shortened; values are illustrative):
   "provider": "gemini",
   "model": "gemini-3.5-flash-lite",
   "trace_id": 7,
-  "requires_agent_approval": true
+  "requires_agent_approval": true,
+  "reply_id": 3
 }
 ```
 
 ### Error responses
 - `404`: the ticket, document or configuration does not exist
-- `409`: duplicate configuration name, or trying to delete the active configuration
+- `409`: duplicate configuration name, trying to delete the active configuration, or reviewing a draft that was already reviewed or replaced
 - `413` / `415` / `422`: file too large / unsupported type / missing or invalid input
 - `429`: rate limit reached. The `Retry-After` header says how long to wait
 - `502`: the AI provider failed, returned an invalid response, or is not configured (ticket analysis only)
@@ -215,6 +219,14 @@ Assist failures return `200` with `status: "needs_review"` instead, so the agent
 | `insufficient_evidence` | The knowledge base does not answer the ticket | No (a fixed "please review manually" message) | No |
 
 `escalation_recommended` is `true` for every status except `answered`, and also when the model says so or the priority is `Critical`.
+
+### Agent review
+Every draft is saved as `pending` in `reply_drafts`. A support agent then approves it (after editing it if needed) or rejects it. The original AI draft is kept next to the approved text.
+
+- A draft can be reviewed once. Drafting again marks an older unreviewed draft `superseded`.
+- For `insufficient_evidence`, the agent must write the reply. The "please review manually" message cannot be approved.
+- Approval only records the decision. The app has no code that sends anything to a customer.
+- The app has no login, so the agent's name is typed in and is not verified.
 
 ### Prompt versions
 Prompts live in `app/services/prompts.py`, keyed by version (`grounded_support` has `v1`). Each answer and trace records the version used (for example `grounded_support@v1`). To change the wording, add a `v2` and point `ACTIVE_VERSIONS` at it. The old version stays available to compare against.
