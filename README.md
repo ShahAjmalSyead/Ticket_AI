@@ -43,7 +43,12 @@ evaluation/
   run_evaluation.py       command that runs the evaluation
 scripts/
   seed_knowledge.py       loads the sample documents into the database
-frontend/                 the Phase 1 web page
+frontend/                 the web pages, one per task (plain HTML, CSS and JavaScript, no build step)
+  *.html                  one file per page
+  css/app.css             styles shared by every page
+  js/layout.js            the sidebar navigation
+  js/common.js            shared helpers: API calls, safe HTML, messages, ticket picker
+  js/pages/               one script per page
 tests/                    automated tests (no live AI calls)
 ```
 
@@ -101,13 +106,31 @@ Model names change over time. Check the provider's documentation before you rely
 ```powershell
 pytest -v
 ```
-The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 208 tests, covering every item in the Phase 2 testing requirements.
+The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 228 tests, covering every item in the Phase 2 testing requirements.
 
 ## Run the evaluation
 ```powershell
 python -m evaluation.run_evaluation
 ```
 This runs the 13 cases in `evaluation/datasets/rag_eval.json` against the knowledge base and the configured AI provider, then stores the run in the database and writes `evaluation/reports/latest.md` and `latest.json`. It makes one provider call per case. The same run can be started through the API with `POST /api/evaluations/run`.
+
+## Web pages
+
+Open http://127.0.0.1:8000 after starting the server. Every page has the same sidebar, which becomes a menu on small screens.
+
+| Page | File | Task |
+|------|------|------|
+| All tickets | `index.html` | List tickets, see details, change status, delete |
+| New ticket | `new-ticket.html` | Create a ticket |
+| Ticket analysis | `analyze.html` | Classify a ticket with AI |
+| Grounded replies | `assist.html` | Draft a reply with sources, then approve or reject it |
+| Documents | `documents.html` | Upload, list and delete knowledge base documents |
+| Search | `search.html` | Search the knowledge base with filters |
+| Evaluation | `evaluation.html` | Run the evaluation and see the scores |
+| Usage metrics | `metrics.html` | Requests, speed, tokens and cost |
+| AI providers | `settings.html` | Save, switch and delete AI configurations |
+
+To add a page, create the HTML file and its script in `js/pages/`, and add one line to `NAVIGATION` in `js/layout.js`. A test checks that every page is in the navigation.
 
 ## API endpoints
 
@@ -347,4 +370,4 @@ Each required scenario is covered by an automated test, and can be reproduced ag
 - Rate limits are per process. With several server processes, use a shared store or a gateway.
 - The Redis cache is not covered by an automated test.
 - The evaluation metrics are word-overlap proxies. Read the examples before drawing conclusions from the scores.
-- The frontend (`frontend/`) has not been updated for the new endpoints.
+- The evaluation page shows only the latest run started in that browser tab. Runs are stored, but there is no endpoint to read past ones.

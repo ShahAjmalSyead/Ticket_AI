@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Usage metrics | AI Customer Support Tickets</title>
+  <link rel="stylesheet" href="css/app.css" />
+  <script type="module" src="js/layout.js"></script>
+  <script type="module" src="js/pages/metrics.js"></script>
+</head>
+<body>
+  <header id="sidebar"></header>
+
+  <main>
+    <div class="page-head">
+      <h1>Usage metrics</h1>
+      <p>Requests, speed, tokens and cost of the grounded replies and evaluations.</p>
+    </div>
+
+    <section>
+      <div class="section-head">
+        <h2>Totals</h2>
+        <button class="secondary" id="refresh-btn" type="button">Refresh</button>
+      </div>
+      <div id="totals" class="tiles"></div>
+      <div id="page-message" class="message" role="status"></div>
+    </section>
+
+    <section>
+      <h2>By model</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Model</th><th>Requests</th><th>Errors</th><th>Input tokens</th><th>Output tokens</th><th>Estimated cost</th></tr>
+          </thead>
+          <tbody id="model-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>By result</h2>
+      <dl id="by-status"></dl>
+    </section>
+
+    <section>
+      <h2>By prompt version</h2>
+      <dl id="by-prompt"></dl>
+    </section>
+  </main>
+</body>
+</html>

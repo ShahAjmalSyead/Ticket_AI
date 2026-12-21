@@ -1,0 +1,138 @@
+// Helpers shared by every page: API calls, safe HTML, messages, and small components.
+
+export const TICKETS_API = "/api/tickets";
+export const DOCUMENTS_API = "/api/knowledge/documents";
+export const SEARCH_API = "/api/knowledge/search";
+export const CONFIGS_API = "/api/llm/configurations";
+export const METRICS_API = "/api/llm/metrics";
+export const EVALUATION_API = "/api/evaluations/run";
+
+export const CATEGORIES = ["Technical", "Billing", "Account", "General"];
+export const DOCUMENT_TYPES = ["FAQ", "Troubleshooting", "Policy", "Product Doc", "Resolved Ticket"];
+
+// Labels and colours for the status of a grounded reply.
+export const ASSIST_STATUS = {
+  answered: ["Answered with sources", "good"],
+  needs_review: ["Needs human review", "warn"],
+  insufficient_evidence: ["Not in knowledge base", "bad"],
+};
+
+export const $ = (id) => document.getElementById(id);
+
+// Escape text before putting it into the page, so user input cannot run as HTML.
+export function esc(value) {
+  if (value === null || value === undefined || value === "") return "—";
+  return String(value).replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[c]);
+}
+
+export function showMessage(id, text, type) {
+  $(id).textContent = text;
+  $(id).className = "message " + type;
+}
+
+export function clearMessage(id) {
+  showMessage(id, "", "");
+}
+
+// Turns the API error into readable text. FastAPI sends a list of problems for 422 errors.
+function errorText(data, status) {
+  if (Array.isArray(data.detail)) {
+    return data.detail.map(d => `${d.loc ? d.loc[d.loc.length - 1] : "input"}: ${d.msg}`).join("; ");
+  }
+  return data.detail || `Request failed with status ${status}`;
+}
+
+// Sends JSON, or multipart form data when the body is a FormData (file uploads).
+export async function request(method, url, body) {
+  const options = { method, headers: {} };
+  if (body instanceof FormData) {
+    options.body = body;
+  } else if (body !== undefined) {
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  const res = await fetch(url, options);
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(errorText(data, res.status));
+  return data;
+}
+
+export function formData(form) {
+  return Object.fromEntries(new FormData(form).entries());
+}
+
+// Disables a button while work runs, and restores it afterwards even if the work fails.
+export async function whileBusy(button, work) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = "Please wait...";
+  try {
+    return await work();
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+export function fillSelect(select, values, anyLabel) {
+  const any = anyLabel ? `<option value="">${esc(anyLabel)}</option>` : "";
+  select.innerHTML = any + values.map(v => `<option>${esc(v)}</option>`).join("");
+}
+
+export function badge(text, tone = "") {
+  return `<span class="badge ${tone}">${esc(text)}</span>`;
+}
+
+export function definitionList(fields) {
+  return fields.map(([label, value]) => `<dt>${esc(label)}</dt><dd>${esc(value)}</dd>`).join("");
+}
+
+export function tiles(items) {
+  return items.map(([label, value]) =>
+    `<div class="tile"><div class="value">${esc(value)}</div><div class="label">${esc(label)}</div></div>`).join("");
+}
+
+export function percent(value) {
+  return value === null || value === undefined ? null : `${Math.round(value * 100)}%`;
+}
+
+export function yesNo(value) {
+  return value === null || value === undefined ? null : (value ? "Yes" : "No");
+}
+
+export function dateTime(value) {
+  return value ? new Date(value).toLocaleString() : null;
+}
+
+// The ticket chosen in the address, for example assist.html?ticket=3.
+export function ticketFromUrl() {
+  return Number(new URLSearchParams(location.search).get("ticket")) || null;
+}
+
+export function setTicketInUrl(id) {
+  history.replaceState(null, "", id ? `?ticket=${id}` : location.pathname);
+}
+
+// Fills a dropdown with tickets, starts on the one in the address, and calls
+// onSelect(ticketId or null) at the start and on every change.
+export async function ticketPicker(select, onSelect) {
+  const tickets = await request("GET", TICKETS_API);
+  select.innerHTML =
+    `<option value="">${tickets.length ? "Choose a ticket" : "No tickets yet"}</option>` +
+    tickets.map(t => `<option value="${t.id}">#${t.id} ${esc(t.subject)} (${esc(t.customer_name)})</option>`).join("");
+
+  const wanted = ticketFromUrl();
+  if (tickets.some(t => t.id === wanted)) select.value = String(wanted);
+  else if (wanted) setTicketInUrl(null);
+
+  const changed = () => {
+    const id = Number(select.value) || null;
+    setTicketInUrl(id);
+    onSelect(id);
+  };
+  select.addEventListener("change", changed);
+  changed();
+}

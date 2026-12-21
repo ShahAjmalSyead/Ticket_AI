@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Evaluation | AI Customer Support Tickets</title>
+  <link rel="stylesheet" href="css/app.css" />
+  <script type="module" src="js/layout.js"></script>
+  <script type="module" src="js/pages/evaluation.js"></script>
+</head>
+<body>
+  <header id="sidebar"></header>
+
+  <main>
+    <div class="page-head">
+      <h1>Evaluation</h1>
+      <p>Measure how well the assistant finds sources and answers a fixed set of test questions.</p>
+    </div>
+
+    <section>
+      <p class="muted" style="margin-top:0">Each run calls the active AI provider at least once per question, so it can take a few minutes and costs money on a paid provider. Keep this page open until it finishes.</p>
+      <button id="run-btn" type="button">Run evaluation</button>
+      <div id="page-message" class="message" role="status"></div>
+    </section>
+
+    <div id="results" hidden>
+      <section>
+        <h2 id="run-title"></h2>
+        <div id="summary" class="tiles"></div>
+        <p class="muted">Relevance, faithfulness and correctness measure word overlap, so an accurate answer in different words can score low.</p>
+      </section>
+      <section>
+        <h2>Results by question</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Question</th><th>Expected</th><th>Status</th><th>Precision</th><th>Recall</th><th>Faithfulness</th><th>Correctness</th><th>Result</th></tr>
+            </thead>
+            <tbody id="case-rows"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

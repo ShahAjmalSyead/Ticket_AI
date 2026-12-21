@@ -1,3 +1,4 @@
+import mimetypes
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -22,6 +23,8 @@ from app.models import trace as _trace_model  # noqa: F401  (registers trace and
 
 # The web page lives in the project's "frontend" folder, next to "app".
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+# Windows can map .js to text/plain, and browsers then refuse to run the page scripts.
+mimetypes.add_type("text/javascript", ".js")
 
 
 @asynccontextmanager
