@@ -6,6 +6,8 @@ export const SEARCH_API = "/api/knowledge/search";
 export const CONFIGS_API = "/api/llm/configurations";
 export const PROVIDERS_API = "/api/llm/providers";
 export const METRICS_API = "/api/llm/metrics";
+export const TRACES_API = "/api/llm/traces";
+export const PROMPTS_API = "/api/llm/prompts";
 export const EVALUATIONS_API = "/api/evaluations";
 
 export const CATEGORIES = ["Technical", "Billing", "Account", "General"];
@@ -16,6 +18,14 @@ export const ASSIST_STATUS = {
   answered: ["Answered with sources", "good"],
   needs_review: ["Needs human review", "warn"],
   insufficient_evidence: ["Not in knowledge base", "bad"],
+};
+
+// A trace can also belong to a ticket analysis, or to a request that failed.
+export const TRACE_STATUS = {
+  ok: ["Completed", "good"],
+  ...ASSIST_STATUS,
+  invalid_output: ["Unreadable AI answer", "bad"],
+  error: ["Failed", "bad"],
 };
 
 export const $ = (id) => document.getElementById(id);
@@ -98,6 +108,16 @@ export function tiles(items) {
 
 export function percent(value) {
   return value === null || value === undefined ? null : `${Math.round(value * 100)}%`;
+}
+
+export const count = (value) => value.toLocaleString();
+export const seconds = (ms) => ms === null ? null : `${(ms / 1000).toFixed(2)} s`;
+
+// Prices come from LLM_PRICING_JSON. Without them the cost is unknown, not zero.
+export const cost = (value) => value === null ? "Unknown" : `$${value.toFixed(value && value < 0.01 ? 6 : 4)}`;
+
+export function traceLink(id) {
+  return `<a href="traces.html?id=${Number(id)}">Trace #${Number(id)}</a>`;
 }
 
 export function yesNo(value) {

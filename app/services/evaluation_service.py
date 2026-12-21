@@ -6,7 +6,7 @@ from app.models.trace import EvaluationRun
 from app.repositories.trace_repository import EvaluationRepository
 from app.services.grounded_assist_service import GroundedAssistService
 from app.services.retrieval import HybridRetriever
-from app.services.text_processing import tokenize
+from app.services.text_metrics import coverage, faithfulness, token_f1
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATASET = PROJECT_ROOT / "evaluation" / "datasets" / "rag_eval.json"
@@ -42,44 +42,6 @@ def load_dataset(path: Path = DEFAULT_DATASET) -> tuple[str, list[EvalCase]]:
         for item in data["cases"]
     ]
     return data.get("name", path.stem), cases
-
-
-# ---- Text metrics. These are simple, offline proxies: they measure word overlap. ----
-
-def _words(text: str) -> set[str]:
-    return set(tokenize(text))
-
-
-def token_f1(prediction: str, reference: str) -> float:
-    """Word overlap between a reply and the reference answer (0 to 1)."""
-    predicted, expected = _words(prediction), _words(reference)
-    if not predicted or not expected:
-        return 0.0
-    overlap = len(predicted & expected)
-    if overlap == 0:
-        return 0.0
-    precision = overlap / len(predicted)
-    recall = overlap / len(expected)
-    return 2 * precision * recall / (precision + recall)
-
-
-def coverage(question: str, answer: str) -> float:
-    """Share of the question's key words that the answer mentions (relevance proxy)."""
-    question_words = _words(question)
-    if not question_words:
-        return 0.0
-    return len(question_words & _words(answer)) / len(question_words)
-
-
-def faithfulness(answer: str, sources: list[str]) -> float:
-    """Share of the answer's key words that appear in the cited sources (groundedness proxy)."""
-    answer_words = _words(answer)
-    if not answer_words:
-        return 0.0
-    source_words: set[str] = set()
-    for source in sources:
-        source_words |= _words(source)
-    return len(answer_words & source_words) / len(answer_words)
 
 
 def _classify(case: EvalCase, answered: bool, recall: float, faith: float | None, correct: float | None) -> str:
@@ -124,6 +86,7 @@ class RAGEvaluator:
             ticket_id=None,
             subject="Customer question",
             description=case.question,
+            operation="evaluation",
         )
         # When the assistant declines, suggested_response is a fixed note to the agent. It is not an
         # answer, so it is not scored: counting it as 0 would lower the averages for declining correctly.
@@ -139,8 +102,21 @@ class RAGEvaluator:
             faith = round(faithfulness(reply, cited_texts), 4) if cited_texts else 0.0
 
         label = _classify(case, answered, recall if recall is not None else 1.0, faith, correctness)
+        # The full scores need the expected answer, so they are added to the trace after the reply.
+        self.assist.traces.add_scores(
+            response.trace_id,
+            {
+                "precision_at_k": precision,
+                "recall_at_k": recall,
+                "relevance": relevance,
+                "faithfulness": faith,
+                "correctness": correctness,
+                "label": label,
+            },
+        )
         return {
             "id": case.id,
+            "trace_id": response.trace_id,
             "kind": case.kind,
             "question": case.question,
             "expected_outcome": case.expected_outcome,

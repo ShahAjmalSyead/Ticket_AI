@@ -6,6 +6,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.core.exceptions import AIProviderError
+from app.integrations.base import AIProvider, ChatMessage, ProviderTurn, ToolSpec
+
 logger = logging.getLogger(__name__)
 
 
@@ -49,25 +52,37 @@ def fingerprint(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
+def safe_message(exc: Exception) -> str | None:
+    """The error text, only for errors whose text this app wrote itself (see integrations/errors.py).
+
+    Any other error, such as a database error, can repeat customer data, so only its type is kept.
+    """
+    return str(exc) if isinstance(exc, AIProviderError) else None
+
+
 @dataclass
 class Trace:
     """Records the steps of one AI request: retrieval, reranking and generation.
 
-    Each step is a span with its name, latency and details. The details hold numbers,
+    Each step is a span with its name, start, latency and details. The details hold numbers,
     names and ids only. Prompts, customer text and API keys are never stored.
     """
 
     operation: str
     ticket_id: int | None = None
+    pricing: dict[str, dict[str, float]] = field(default_factory=dict)
     spans: list[dict[str, Any]] = field(default_factory=list)
     status: str = "ok"
     error_type: str | None = None
+    error_message: str | None = None
     provider: str | None = None
     model: str | None = None
     prompt_version: str | None = None
     input_tokens: int | None = None
     output_tokens: int | None = None
     estimated_cost: float | None = None
+    scores: dict[str, Any] | None = None
+    _costs: list[float | None] = field(default_factory=list)
     _started: float = field(default_factory=time.perf_counter)
 
     @contextmanager
@@ -79,10 +94,83 @@ class Trace:
             yield details
         except Exception as exc:
             details["error"] = type(exc).__name__
+            details["error_message"] = safe_message(exc)
             raise
         finally:
             latency = round((time.perf_counter() - started) * 1000, 2)
-            self.spans.append({"name": name, "latency_ms": latency, **details})
+            offset = round((started - self._started) * 1000, 2)
+            self.spans.append({"name": name, "started_ms": offset, "latency_ms": latency, **details})
+
+    def chat(self, provider: AIProvider, messages: list[ChatMessage], tools: list[ToolSpec]) -> ProviderTurn:
+        """Call the AI and record who answered, tokens, cost, and any failed tries before the answer."""
+        with self.span("generation") as details:
+            self.provider, self.model = provider.name, provider.model
+            try:
+                turn = provider.chat(messages, tools)
+                # With a fallback, the provider that answered can differ from the one that was asked.
+                self.provider, self.model = getattr(provider, "served_by", None) or (self.provider, self.model)
+            except AIProviderError:
+                if failures := getattr(provider, "failures", None):
+                    self.provider, self.model = failures[-1]["provider"], failures[-1]["model"]
+                raise
+            finally:
+                details.update(provider=self.provider, model=self.model)
+                if failures := getattr(provider, "failures", None):
+                    details["failed_calls"] = list(failures)
+            cost = estimate_cost(self.pricing, self.model, turn.input_tokens, turn.output_tokens)
+            details.update(input_tokens=turn.input_tokens, output_tokens=turn.output_tokens, estimated_cost=cost)
+            self.add_tokens(turn.input_tokens, turn.output_tokens)
+            # Each call is priced at its own model's rate. If one price is unknown, so is the total.
+            self._costs.append(cost)
+            self.estimated_cost = None if None in self._costs else round(sum(self._costs), 8)
+            return turn
+
+    def search(self, retriever, query: str, **options):
+        """Search the knowledge base and record retrieval and reranking as two steps.
+
+        Returns the result and the recorded passages, so the caller can add what became of each one.
+        """
+        with self.span("retrieval") as details:
+            result = retriever.search(query, **options)
+            details.update(
+                query_fingerprint=fingerprint(query),
+                rewritten_query_terms=len(result.rewritten_query.split()),
+                cache_hit=result.cache_hit,
+                chunks_searched=result.chunks_searched,
+                candidates=len(result.candidates),
+                index_version=result.index_version,
+                filters=result.filters,
+            )
+        # The retriever does both steps in one call, so the reranking time is moved to its own step.
+        retrieval = self.spans[-1]
+        retrieval["latency_ms"] = round(max(0.0, retrieval["latency_ms"] - result.rerank_ms), 2)
+        passages = [
+            {
+                "chunk_id": c.chunk_id,
+                "document_id": c.document_id,
+                "filename": c.filename,
+                "keyword_score": c.keyword_score,
+                "vector_score": c.vector_score,
+                "coverage": c.coverage,
+                "rerank_score": c.rerank_score,
+            }
+            for c in result.candidates
+        ]
+        self.spans.append(
+            {
+                "name": "rerank",
+                "started_ms": round(retrieval["started_ms"] + retrieval["latency_ms"], 2),
+                "latency_ms": result.rerank_ms,
+                "reranked": result.reranked,
+                "passages": passages,
+            }
+        )
+        return result, passages
+
+    def fail(self, exc: Exception) -> None:
+        self.status = "error"
+        self.error_type = type(exc).__name__
+        self.error_message = safe_message(exc)
 
     def add_tokens(self, input_tokens: int | None, output_tokens: int | None) -> None:
         """Add up tokens across calls (one request can make more than one call)."""
@@ -107,5 +195,7 @@ class Trace:
             "output_tokens": self.output_tokens,
             "estimated_cost": self.estimated_cost,
             "error_type": self.error_type,
-            "spans": self.spans,
+            "error_message": self.error_message,
+            "scores": self.scores,
+            "spans": sorted(self.spans, key=lambda span: span["started_ms"]),
         }

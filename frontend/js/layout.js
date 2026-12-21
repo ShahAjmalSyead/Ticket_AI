@@ -12,6 +12,7 @@ const NAVIGATION = [
   ]],
   ["AI quality", [
     ["evaluation.html", "Evaluation"],
+    ["traces.html", "Request traces"],
     ["metrics.html", "Usage metrics"],
   ]],
   ["Settings", [

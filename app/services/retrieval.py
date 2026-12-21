@@ -1,6 +1,7 @@
 import hashlib
 import json
 import math
+import time
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 
@@ -57,6 +58,10 @@ class RetrievalResult:
     filters: dict
     index_version: str
     key_terms: list[str] = field(default_factory=list)
+    # What the search did, for tracing. A cached result was neither searched nor reranked.
+    chunks_searched: int = 0
+    reranked: int = 0
+    rerank_ms: float = 0.0
 
 
 def rewrite_query(query: str) -> tuple[list[str], list[str]]:
@@ -158,7 +163,7 @@ class HybridRetriever:
                     key_terms=key_terms,
                 )
 
-        candidates = self._search_index(key_terms, expanded, top_k, category, document_type)
+        candidates, stats = self._search_index(key_terms, expanded, top_k, category, document_type)
         # Cache only the ranked result. Stored values are plain JSON and expire after the TTL.
         self.cache.set(cache_key, [asdict(c) for c in candidates], self.cache_ttl_seconds)
         return RetrievalResult(
@@ -169,6 +174,7 @@ class HybridRetriever:
             filters=filters,
             index_version=version,
             key_terms=key_terms,
+            **stats,
         )
 
     def _search_index(
@@ -178,10 +184,12 @@ class HybridRetriever:
         top_k: int,
         category: str | None,
         document_type: str | None,
-    ) -> list[Candidate]:
+    ) -> tuple[list[Candidate], dict]:
+        """The best candidates, and what the search did (see RetrievalResult)."""
         rows = self.repo.search_corpus(category, document_type)
         if not rows or not expanded:
-            return []
+            return [], {}
+        stats = {"chunks_searched": len(rows)}
 
         chunks: list[KnowledgeChunk] = [row[0] for row in rows]
         documents: list[KnowledgeDocument] = [row[1] for row in rows]
@@ -206,8 +214,9 @@ class HybridRetriever:
         pool = sorted((i for i in range(len(rows)) if fused[i] > 0), key=lambda i: -fused[i])
         pool = pool[: self.pool_size]
         if not pool:
-            return []
+            return [], stats
 
+        rerank_started = time.perf_counter()
         max_fused = max(fused[i] for i in pool)
         candidates: list[Candidate] = []
         for i in pool:
@@ -237,7 +246,9 @@ class HybridRetriever:
             )
 
         candidates.sort(key=lambda c: -c.rerank_score)
-        return candidates[:top_k]
+        stats["reranked"] = len(candidates)
+        stats["rerank_ms"] = round((time.perf_counter() - rerank_started) * 1000, 2)
+        return candidates[:top_k], stats
 
     def _cache_key(self, key_terms: list[str], filters: dict, top_k: int, version: str) -> str:
         raw = json.dumps(

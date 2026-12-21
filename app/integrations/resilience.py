@@ -39,8 +39,12 @@ class ResilientProvider(AIProvider):
         # Filled in after each call: which provider actually answered, and how many calls were made.
         self.served_by: tuple[str, str] | None = None
         self.attempts = 0
+        # The failed tries of the latest call, for tracing. Holds no prompt text and no key.
+        self.failures: list[dict[str, str]] = []
 
     def chat(self, messages: list[ChatMessage], tools: list[ToolSpec]) -> ProviderTurn:
+        self.failures = []
+        self.served_by = None
         try:
             turn = self._call_with_retries(self.primary, messages, tools)
             self.served_by = (self.primary.name, self.primary.model)
@@ -64,6 +68,7 @@ class ResilientProvider(AIProvider):
                 return provider.chat(messages, tools)
             except AIProviderError as exc:
                 last_error = exc
+                self.failures.append({"provider": provider.name, "model": provider.model, "error": str(exc)})
                 logger.warning(
                     "Provider %s attempt %d of %d failed.",
                     provider.name,

@@ -4,7 +4,8 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from app.core.config import settings
 
 # The engine manages connections to PostgreSQL (no connection is made until it is used).
-engine = create_engine(settings.database_url, pool_pre_ping=True)
+# hide_parameters keeps customer data and encrypted keys out of database error messages in the log.
+engine = create_engine(settings.database_url, pool_pre_ping=True, hide_parameters=True)
 
 SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 

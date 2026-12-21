@@ -13,6 +13,8 @@ from app.integrations.base import (
     ToolCall,
     ToolSpec,
 )
+from app.services.prompts import TICKET_ANALYSIS, get_prompt
+from app.services.tracing import Trace
 
 logger = logging.getLogger(__name__)
 
@@ -20,24 +22,6 @@ T = TypeVar("T", bound=BaseModel)
 
 # How many times the AI may ask for a tool before we force a final answer.
 MAX_TOOL_ROUNDS = 3
-
-PROMPT_TEMPLATE = """You are a customer support assistant.
-Analyze the support ticket below and reply with ONLY a JSON object with these keys:
-- category: one of Technical, Billing, Account, General
-- priority: one of Low, Medium, High, Critical
-- sentiment: one of Positive, Neutral, Negative
-- summary: a short summary of the customer's issue
-- requires_escalation: true or false
-- suggested_response: a polite reply an agent can review before sending
-
-If the ticket mentions another ticket number, you may use the lookup_ticket tool
-to read that ticket before you answer. If the search_knowledge tool is available,
-use it to check company policy or known fixes before writing suggested_response,
-and do not promise anything the knowledge base does not support.
-
-Subject: {subject}
-Description: {description}
-"""
 
 # Takes a tool name and its arguments, returns a JSON-friendly dict.
 ToolExecutor = Callable[[str, dict], dict]
@@ -59,18 +43,22 @@ class TicketAIService:
         self.tools = tools or []
         self.executor = executor
 
-    def analyze(self, subject: str, description: str) -> TicketAnalysis:
+    def analyze(self, subject: str, description: str, trace: Trace | None = None) -> TicketAnalysis:
+        """Give a trace to record the prompt version and every AI and tool call."""
+        trace = trace or Trace(operation="analyze")
+        prompt = get_prompt(TICKET_ANALYSIS)
+        trace.prompt_version = prompt.label
         messages = [
             ChatMessage(
                 role="user",
-                content=PROMPT_TEMPLATE.format(subject=subject, description=description),
+                content=prompt.text.format(subject=subject, description=description),
             )
         ]
 
         for round_number in range(MAX_TOOL_ROUNDS + 1):
             # After the last allowed round, no tools are offered, so the AI must answer.
             tools = self.tools if round_number < MAX_TOOL_ROUNDS else []
-            turn = self.provider.chat(messages, tools)
+            turn = trace.chat(self.provider, messages, tools)
 
             if not turn.tool_calls:
                 return parse_analysis(turn.text, _label(self.provider))
@@ -87,20 +75,23 @@ class TicketAIService:
                 )
             )
             for call in turn.tool_calls:
-                messages.append(self._run_tool(call))
+                messages.append(self._run_tool(call, trace))
 
         raise AIProviderError(f"{_label(self.provider)} used too many tool calls")
 
-    def _run_tool(self, call: ToolCall) -> ChatMessage:
+    def _run_tool(self, call: ToolCall, trace: Trace) -> ChatMessage:
         """Run one tool. Problems become an error message for the AI, not a crash."""
         known = {tool.name for tool in self.tools}
         if self.executor is None or call.name not in known:
             result = {"error": f"Unknown tool: {call.name}"}
         else:
             try:
-                result = self.executor(call.name, call.arguments)
+                with trace.span("tool") as details:
+                    details["tool"] = call.name
+                    result = self.executor(call.name, call.arguments)
             except Exception as exc:
-                logger.error("Tool %s failed: %s: %s", call.name, type(exc).__name__, exc)
+                # The error text is left out: it can repeat the ticket or the tool's arguments.
+                logger.error("Tool %s failed: %s", call.name, type(exc).__name__)
                 result = {"error": f"Tool {call.name} failed"}
 
         return ChatMessage(

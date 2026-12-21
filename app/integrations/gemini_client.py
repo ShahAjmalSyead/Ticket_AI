@@ -104,5 +104,12 @@ def _to_turn(response) -> ProviderTurn:
         tool_calls=tool_calls,
         provider_data=content,
         input_tokens=getattr(usage, "prompt_token_count", None),
-        output_tokens=getattr(usage, "candidates_token_count", None),
+        output_tokens=_output_tokens(usage),
     )
+
+
+def _output_tokens(usage) -> int | None:
+    """Gemini counts its thinking separately from the answer, but bills both as output."""
+    counts = [getattr(usage, name, None) for name in ("candidates_token_count", "thoughts_token_count")]
+    reported = [n for n in counts if n is not None]
+    return sum(reported) if reported else None

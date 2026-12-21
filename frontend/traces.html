@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Request traces | AI Customer Support Tickets</title>
+  <link rel="stylesheet" href="css/app.css" />
+  <script type="module" src="js/layout.js"></script>
+  <script type="module" src="js/pages/traces.js"></script>
+</head>
+<body>
+  <header id="sidebar"></header>
+
+  <main>
+    <div class="page-head">
+      <h1>Request traces</h1>
+      <p>Follow one AI request step by step. Traces hold no ticket text, prompts sent, or API keys.</p>
+    </div>
+
+    <section>
+      <form id="filter-form" class="actions" style="margin-top:0">
+        <label>Request
+          <select name="operation">
+            <option value="">All</option>
+            <option value="assist">Grounded reply</option>
+            <option value="analyze">Ticket analysis</option>
+            <option value="evaluation">Evaluation</option>
+          </select>
+        </label>
+        <label>Result
+          <select name="status" id="status-filter"></select>
+        </label>
+        <label>Ticket number
+          <input name="ticket_id" type="number" min="1" />
+        </label>
+        <button type="submit" id="filter-btn">Show</button>
+      </form>
+      <div id="page-message" class="message" role="status"></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Trace</th><th>Time</th><th>Request</th><th>Ticket</th><th>Model</th><th>Prompt</th><th>Duration</th><th>Tokens in / out</th><th>Cost</th><th>Result</th></tr>
+          </thead>
+          <tbody id="trace-rows"></tbody>
+        </table>
+      </div>
+      <button type="button" class="secondary" id="more-btn" hidden>Load older traces</button>
+    </section>
+
+    <section id="detail-section" hidden>
+      <h2 id="detail-title"></h2>
+      <div id="detail-body"></div>
+    </section>
+  </main>
+</body>
+</html>

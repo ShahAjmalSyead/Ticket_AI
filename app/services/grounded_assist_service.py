@@ -5,7 +5,8 @@ from app.schemas.assist import AssistResponse, Citation, GroundedDraft
 from app.services.llm_service import parse_structured
 from app.services.prompts import GROUNDED_SUPPORT, get_prompt
 from app.services.retrieval import Candidate, HybridRetriever
-from app.services.tracing import Trace, estimate_cost, fingerprint
+from app.services.text_metrics import coverage, faithfulness
+from app.services.tracing import Trace
 
 # A passage counts as a source only if it contains enough of the ticket's key words:
 # at least MIN_SOURCE_COVERAGE of them, and at least MIN_MATCHED_TERMS (or all of them, for short questions).
@@ -24,12 +25,6 @@ RETRY_INSTRUCTION = (
     "Your last reply was not valid JSON with all the required keys. "
     "Reply again with ONLY the JSON object."
 )
-
-
-def _served_by(provider: AIProvider) -> tuple[str, str]:
-    """The provider and model that actually answered (fallback-aware)."""
-    served = getattr(provider, "served_by", None)
-    return served if served else (provider.name, provider.model)
 
 
 class GroundedAssistService:
@@ -64,18 +59,22 @@ class GroundedAssistService:
         description: str,
         category: str | None = None,
         document_type: str | None = None,
+        operation: str = "assist",
     ) -> AssistResponse:
         prompt = get_prompt(GROUNDED_SUPPORT)
-        trace = Trace(operation="assist", ticket_id=ticket_id, prompt_version=prompt.label)
+        trace = Trace(operation, ticket_id, self.pricing, prompt_version=prompt.label)
         try:
             response = self._run(trace, prompt.text, subject, description, category, document_type)
         except AIProviderError as exc:
             # The provider failed even after retries and fallback. Say so, without exposing its error.
-            trace.status = "error"
-            trace.error_type = type(exc).__name__
+            trace.fail(exc)
             response = self._empty(ticket_id, "needs_review", prompt.label)
             response.review_reasons = ["The AI service is unavailable. Please answer this ticket manually."]
             response.escalation_recommended = True
+        except Exception as exc:
+            trace.fail(exc)
+            self.traces.add_safely(trace.to_record())
+            raise
 
         saved = self.traces.add(trace.to_record())
         response.trace_id = saved.id
@@ -91,21 +90,9 @@ class GroundedAssistService:
         document_type: str | None,
     ) -> AssistResponse:
         query = f"{subject}\n{description}"
-        with trace.span("retrieval") as details:
-            result = self.retriever.search(
-                query, top_k=self.top_k, category=category, document_type=document_type
-            )
-            details.update(
-                query_fingerprint=fingerprint(query),
-                rewritten_query_terms=len(result.rewritten_query.split()),
-                cache_hit=result.cache_hit,
-                candidates=len(result.candidates),
-                index_version=result.index_version,
-                filters=result.filters,
-            )
-        with trace.span("rerank") as details:
-            details["scores"] = [c.rerank_score for c in result.candidates]
-            details["coverage"] = [c.coverage for c in result.candidates]
+        result, passages = trace.search(
+            self.retriever, query, top_k=self.top_k, category=category, document_type=document_type
+        )
 
         needed_terms = min(MIN_MATCHED_TERMS, len(result.key_terms))
         sources = [
@@ -113,6 +100,8 @@ class GroundedAssistService:
             for c in result.candidates
             if c.coverage >= MIN_SOURCE_COVERAGE and c.matched_terms >= needed_terms
         ]
+        for candidate, passage in zip(result.candidates, passages):
+            passage["shown_to_model"] = candidate in sources
         has_evidence = bool(sources)
         prompt_sources = sources if has_evidence else []
 
@@ -130,28 +119,13 @@ class GroundedAssistService:
             messages = [base_message]
             if attempt > 0:
                 messages.append(ChatMessage(role="user", content=RETRY_INSTRUCTION))
-            with trace.span("generation") as details:
-                turn = self.provider.chat(messages, [])
-                provider_name, model_name = _served_by(self.provider)
-                details.update(
-                    provider=provider_name,
-                    model=model_name,
-                    attempt=attempt + 1,
-                    input_tokens=turn.input_tokens,
-                    output_tokens=turn.output_tokens,
-                )
-                trace.add_tokens(turn.input_tokens, turn.output_tokens)
-            trace.provider, trace.model = provider_name, model_name
+            turn = trace.chat(self.provider, messages, [])
             try:
                 draft = parse_structured(turn.text, GroundedDraft, "AI")
                 break
             except AIProviderError:
                 trace.status = "invalid_output"
                 continue
-
-        trace.estimated_cost = estimate_cost(
-            self.pricing, trace.model, trace.input_tokens, trace.output_tokens
-        )
 
         retrieval_info = {
             "rewritten_query": result.rewritten_query,
@@ -214,6 +188,15 @@ class GroundedAssistService:
 
         trace.status = status
         cited_citations = [citations_for(sources[n - 1], n) for n in cited]
+        cited_chunks = {citation.chunk_id for citation in cited_citations}
+        for passage in passages:
+            passage["cited"] = passage["chunk_id"] in cited_chunks
+        reply = unverified or (suggested if status == "answered" else None)
+        if reply:
+            trace.scores = {
+                "relevance": round(coverage(query, reply), 4),
+                "faithfulness": round(faithfulness(reply, [c.excerpt for c in cited_citations]), 4),
+            }
         escalation = status != "answered" or draft.requires_escalation or draft.priority == "Critical"
         return AssistResponse(
             ticket_id=trace.ticket_id,

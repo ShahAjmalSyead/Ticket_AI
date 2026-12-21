@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, Float, Integer, String
+from sqlalchemy import JSON, DateTime, Float, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -31,6 +31,10 @@ class LLMTrace(Base):
     output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     estimated_cost: Mapped[float | None] = mapped_column(Float, nullable=True)
     error_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Written by this app, never the provider's own text (see tracing.safe_message).
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Quality scores of the reply, for example {"faithfulness": 0.9}. None when there is no reply to score.
+    scores: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     spans: Mapped[list] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 

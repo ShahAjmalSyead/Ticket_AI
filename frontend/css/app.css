@@ -81,6 +81,15 @@ dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .model-row.active { background: #f0fff4; }
 .buttons { display: flex; gap: 6px; flex-wrap: wrap; }
 
+/* ---- Request traces ---- */
+.step { border: 1px solid var(--border); border-radius: 6px; padding: 10px 14px; margin-top: 10px; font-size: 14px; overflow-wrap: anywhere; }
+.step-head { display: flex; justify-content: space-between; gap: 10px; }
+.bar-track { background: #edf2f7; border-radius: 3px; margin: 6px 0; overflow: hidden; }
+.bar-fill { height: 6px; min-width: 3px; background: var(--navy-light); }
+.bar-fill.failed { background: #c53030; }
+.step-error { color: #742a2a; margin-top: 4px; }
+summary { cursor: pointer; margin-top: 14px; font-size: 14px; }
+
 /* ---- Messages and badges ---- */
 .message { display: none; margin-top: 12px; padding: 8px 10px; border-radius: 4px; font-size: 14px; }
 .message.error { display: block; background: #fed7d7; color: #742a2a; }
@@ -104,6 +113,7 @@ dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   nav { display: none; padding-bottom: 12px; }
   nav.open { display: block; }
   main { margin-left: 0; padding: 16px; }
+  section { scroll-margin-top: 80px; }
 }
 @media (max-width: 600px) {
   .form-grid { grid-template-columns: 1fr; }

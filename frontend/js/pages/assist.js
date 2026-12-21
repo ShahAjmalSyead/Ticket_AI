@@ -1,6 +1,6 @@
 import {
   $, ASSIST_STATUS, TICKETS_API, badge, clearMessage, dateTime, definitionList, esc, formData, request,
-  showMessage, ticketPicker, whileBusy, yesNo,
+  showMessage, ticketPicker, traceLink, whileBusy, yesNo,
 } from "../common.js";
 
 let selectedId = null;
@@ -78,7 +78,7 @@ function renderDraft(a) {
       ["Escalation recommended", yesNo(a.escalation_recommended)],
     ])}</dl>
     ${reviewForm(a)}
-    <p class="muted">Trace #${esc(a.trace_id)} · ${esc(a.provider)} ${esc(a.model)} · ${esc(a.prompt_version)}</p>`;
+    <p class="muted">${traceLink(a.trace_id)} · ${esc(a.provider)} ${esc(a.model)} · ${esc(a.prompt_version)}</p>`;
   $("draft-section").hidden = false;
 }
 

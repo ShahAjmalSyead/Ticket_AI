@@ -1,5 +1,6 @@
 import {
-  $, TICKETS_API, clearMessage, definitionList, request, showMessage, ticketPicker, whileBusy, yesNo,
+  $, TICKETS_API, TRACES_API, clearMessage, definitionList, esc, request, showMessage, ticketPicker, traceLink,
+  whileBusy, yesNo,
 } from "../common.js";
 
 let selectedId = null;
@@ -24,6 +25,15 @@ function render(t) {
   ]);
 }
 
+// Shows which model and prompt version made the analysis on screen.
+async function showTrace(id) {
+  $("analysis-trace").innerHTML = "";
+  const [trace] = await request("GET", `${TRACES_API}?ticket_id=${id}&operation=analyze&status=ok&limit=1`);
+  if (selectedId !== id || !trace) return;  // analyses made before tracing was added have none
+  $("analysis-trace").innerHTML =
+    `${traceLink(trace.id)} · ${esc(trace.provider)} ${esc(trace.model)} · ${esc(trace.prompt_version)}`;
+}
+
 async function selectTicket(id) {
   selectedId = id;
   clearMessage("page-message");
@@ -33,7 +43,9 @@ async function selectTicket(id) {
   if (!id) return;
   try {
     const ticket = await request("GET", `${TICKETS_API}/${id}`);
-    if (selectedId === id) render(ticket);
+    if (selectedId !== id) return;
+    render(ticket);
+    await showTrace(id);
   } catch (err) {
     if (selectedId === id) showMessage("page-message", err.message, "error");
   }
@@ -48,6 +60,7 @@ $("analyze-btn").addEventListener("click", async (e) => {
     try {
       render(await request("POST", `${TICKETS_API}/${id}/analyze`));
       showMessage("page-message", "Analysis complete.", "ok");
+      await showTrace(id);
     } catch (err) {
       showMessage("page-message", err.message, "error");
     }

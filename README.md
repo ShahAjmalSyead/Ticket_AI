@@ -32,6 +32,7 @@ app/
     evaluation_service.py RAG evaluation metrics and reports
     prompts.py            versioned prompts
     tracing.py, metrics_service.py   per-request traces, token and cost tracking, metrics
+    text_metrics.py       offline quality scores for replies
     cache.py, rate_limit.py          cache (memory or Redis), per-client rate limiting
   integrations/           AI providers (gemini_client, openai_client, anthropic_client), base interface, factory,
                           errors.py (clear error messages), resilience.py (retries and fallback)
@@ -108,7 +109,7 @@ Model names change over time. Check the provider's documentation before you rely
 ```powershell
 pytest -v
 ```
-The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 273 tests, covering every item in the Phase 2 testing requirements.
+The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 294 tests, covering every item in the Phase 2 testing requirements.
 
 ## Run the evaluation
 ```powershell
@@ -135,6 +136,7 @@ Open http://127.0.0.1:8000 after starting the server. Every page has the same si
 | Documents | `documents.html` | Upload, list and delete knowledge base documents |
 | Search | `search.html` | Search the knowledge base with filters |
 | Evaluation | `evaluation.html` | Run the evaluation, see the scores and browse past runs |
+| Request traces | `traces.html` | Follow one AI request step by step: search, reranking, tools, AI answer, cost and errors |
 | Usage metrics | `metrics.html` | Requests, speed, tokens and cost |
 | AI providers | `settings.html` | Add providers and models, test the connection, switch, edit and delete |
 
@@ -171,6 +173,9 @@ To add a page, create the HTML file and its script in `js/pages/`, and add one l
 | POST | `/api/evaluations/run` | Run the evaluation dataset and store the result |
 | GET | `/api/evaluations/runs` | Every stored run with its summary, newest first |
 | GET | `/api/evaluations/runs/{id}` | One stored run with the result of every question |
+| GET | `/api/llm/traces` | Recorded AI requests, newest first. Filters: `ticket_id`, `operation`, `status`, `prompt_version`; pages: `limit`, `offset` |
+| GET | `/api/llm/traces/{id}` | One request step by step, with its quality scores |
+| GET | `/api/llm/prompts` | Every prompt version with its exact wording |
 | GET | `/api/llm/metrics` | Requests, errors, latency (average and p95), tokens, estimated cost, cache hit rate, counts by status, model and prompt version |
 
 ### AI providers and models
@@ -272,7 +277,7 @@ Every draft is saved as `pending` in `reply_drafts`. A support agent then approv
 - The app has no login, so the agent's name is typed in and is not verified.
 
 ### Prompt versions
-Prompts live in `app/services/prompts.py`, keyed by version (`grounded_support` has `v1`). Each answer and trace records the version used (for example `grounded_support@v1`). To change the wording, add a `v2` and point `ACTIVE_VERSIONS` at it. The old version stays available to compare against.
+Prompts live in `app/services/prompts.py`, keyed by version: `ticket_analysis` for Ticket analysis and `grounded_support` for Grounded replies, both at `v1`. Each trace records the version used (for example `grounded_support@v1`), and so does each saved reply draft. To change the wording, add a `v2` and point `ACTIVE_VERSIONS` at it. The old version stays available to compare against. Never edit an existing version, because old answers would then point to wording that did not produce them. A test fails if one is edited.
 
 ## Knowledge base
 
@@ -334,15 +339,17 @@ The full per-case table is in `evaluation/reports/latest.md`.
 
 ## Observability
 
-Every AI request writes one trace to the `llm_traces` table. Each trace contains:
-- **Retrieval:** a fingerprint of the query (not the text), the rewritten query length, cache hit or miss, index version, filters and candidate count
-- **Rerank:** the rerank and coverage scores
-- **Generation:** provider, model, attempt number, and input and output tokens (one span per attempt)
-- **Totals:** latency, status, prompt version, estimated cost, and error type if one occurred
+Every ticket analysis, grounded reply and evaluation question writes one trace to the `llm_traces` table. The Request traces page shows them. **Test connection** calls are not traced. Each trace contains these steps, with the start time and duration of each:
+- **Retrieval:** a fingerprint of the query (not the text), the rewritten query length, cache hit or miss, passages searched, index version and filters
+- **Rerank:** every passage kept, with its document, keyword, vector and rerank scores, and whether it was given to the AI and cited
+- **Tool:** the name of each tool the AI used during ticket analysis
+- **Generation:** the provider and model that answered, input and output tokens, cost, and any failed tries before the answer
+- **Totals:** latency, status, prompt version, tokens, estimated cost, and the error if one occurred
+- **Quality scores:** relevance and faithfulness for every grounded reply. Evaluation questions also get precision, recall, correctness and the label
 
-**Traces never store the prompt, the ticket text, or any API key.** A test checks this.
+**Traces and logs never hold the prompt sent, the ticket text, the customer's name or email, or any API key.** Tests check this. Only error messages written by this app are stored. For any other error, such as a database error, only its type is kept.
 
-Cost is estimated only for models listed in `LLM_PRICING_JSON`. Add your provider's current prices there. Without them, cost fields stay empty rather than guessed. `GET /api/llm/metrics` totals everything recorded.
+Cost is estimated only for models listed in `LLM_PRICING_JSON`, and each call is priced at the model that answered it. Prompt caching discounts are not included. Add your provider's current prices there. Without them, cost fields stay empty rather than guessed. `GET /api/llm/metrics` totals everything recorded.
 
 ## Reliability and guardrails
 
@@ -359,7 +366,7 @@ Cost is estimated only for models listed in `LLM_PRICING_JSON`. Add your provide
 ## Changes to Phase 1
 
 - `get_ai_provider` now returns the provider wrapped with retries and fallback. Code that calls the provider directly still works, through `.primary`.
-- Ticket analysis (`/analyze`) is unchanged. Its prompt and output checks are the same.
+- Ticket analysis (`/analyze`) keeps the same prompt and output checks. Each analysis now also writes a trace.
 - The knowledge base upload now also embeds each chunk. Chunks uploaded before this change are embedded by `scripts/seed_knowledge.py`.
 
 ## Design choices and what was not used

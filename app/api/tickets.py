@@ -106,7 +106,13 @@ def analyze_ticket(
     retriever = HybridRetriever(
         KnowledgeRepository(db), embedder, cache, cache_ttl_seconds=settings.cache_ttl_seconds
     )
-    service = AnalysisService(TicketRepository(db), provider, retriever)
+    service = AnalysisService(
+        TicketRepository(db),
+        provider,
+        retriever,
+        TraceRepository(db),
+        pricing=parse_pricing(settings.llm_pricing_json),
+    )
     try:
         return service.analyze_ticket(ticket_id)
     except TicketNotFoundError as exc:

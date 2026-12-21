@@ -1,6 +1,6 @@
 import {
   $, ASSIST_STATUS, EVALUATIONS_API, badge, clearMessage, dateTime, esc, percent, request, showMessage, tiles,
-  whileBusy,
+  traceLink, whileBusy,
 } from "../common.js";
 
 const LABELS = {
@@ -35,6 +35,7 @@ function render(run) {
           <div class="excerpt">Expected source: ${esc(r.expected_sources.join(", ") || "none")}
 Sources found: ${esc(r.retrieved_sources.join(", ") || "none")}
 Reply (start): ${esc(r.reply_preview || "declined, no answer offered")}</div>
+          ${r.trace_id ? traceLink(r.trace_id) : ""}
         </details>
       </td>
       <td>${esc(r.expected_outcome)}</td>

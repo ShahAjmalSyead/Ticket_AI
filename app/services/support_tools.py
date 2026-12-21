@@ -1,5 +1,6 @@
 from app.integrations.base import ToolSpec
 from app.repositories.ticket_repository import TicketRepository
+from app.services.tracing import Trace
 
 # How many passages search_knowledge returns, and how much of each.
 SEARCH_RESULTS = 3
@@ -53,6 +54,7 @@ class SupportToolExecutor:
     def __init__(self, repo: TicketRepository, retriever=None):
         self.repo = repo
         self.retriever = retriever
+        self.trace = Trace(operation="tools")  # replaced by the trace of the request being handled
 
     def __call__(self, name: str, arguments: dict) -> dict:
         if name == LOOKUP_TICKET.name:
@@ -71,7 +73,11 @@ class SupportToolExecutor:
         if category is not None and category not in CATEGORIES:
             return {"error": f"category must be one of {', '.join(CATEGORIES)}"}
 
-        result = self.retriever.search(query.strip(), top_k=SEARCH_RESULTS, category=category)
+        result, passages = self.trace.search(
+            self.retriever, query.strip(), top_k=SEARCH_RESULTS, category=category
+        )
+        for passage in passages:
+            passage["shown_to_model"] = True
         return {
             "results": [
                 {
