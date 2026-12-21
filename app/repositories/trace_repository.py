@@ -39,3 +39,10 @@ class EvaluationRepository:
         self.db.commit()
         self.db.refresh(run)
         return run
+
+    def list(self) -> list[EvaluationRun]:
+        """Newest first."""
+        return self.db.query(EvaluationRun).order_by(EvaluationRun.id.desc()).all()
+
+    def get(self, run_id: int) -> EvaluationRun | None:
+        return self.db.get(EvaluationRun, run_id)

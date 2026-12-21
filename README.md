@@ -40,7 +40,9 @@ knowledge_base/           sample company documents (FAQ, policy, troubleshooting
 evaluation/
   datasets/rag_eval.json  evaluation questions, expected sources, expected outcome, reference answers
   reports/                latest run (latest.md, latest.json)
+  datasets/example_answers.json  hand-written replies of known quality
   run_evaluation.py       command that runs the evaluation
+  examples.py             command that shows what each label means (free, no AI calls)
 scripts/
   seed_knowledge.py       loads the sample documents into the database
 frontend/                 the web pages, one per task (plain HTML, CSS and JavaScript, no build step)
@@ -106,13 +108,19 @@ Model names change over time. Check the provider's documentation before you rely
 ```powershell
 pytest -v
 ```
-The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 228 tests, covering every item in the Phase 2 testing requirements.
+The tests use an in-memory SQLite database and fake AI providers. They do not use your PostgreSQL database, and they make no paid API calls. There are 232 tests, covering every item in the Phase 2 testing requirements.
 
 ## Run the evaluation
 ```powershell
 python -m evaluation.run_evaluation
 ```
-This runs the 13 cases in `evaluation/datasets/rag_eval.json` against the knowledge base and the configured AI provider, then stores the run in the database and writes `evaluation/reports/latest.md` and `latest.json`. It makes one provider call per case. The same run can be started through the API with `POST /api/evaluations/run`.
+This runs the 15 cases in `evaluation/datasets/rag_eval.json` against the knowledge base and the configured AI provider, then stores the run in the database and writes `evaluation/reports/latest.md` and `latest.json`. It makes one provider call per case. The same run can be started through the API with `POST /api/evaluations/run`, or from the Evaluation page.
+
+To see an example of a good answer, weak retrieval and an unsupported answer, run:
+```powershell
+python -m evaluation.examples
+```
+This is free: it calls no AI provider and does not touch your database. It replays hand-written replies through the real search, checks and scoring, and writes `evaluation/reports/examples.md`.
 
 ## Web pages
 
@@ -126,7 +134,7 @@ Open http://127.0.0.1:8000 after starting the server. Every page has the same si
 | Grounded replies | `assist.html` | Draft a reply with sources, then approve or reject it |
 | Documents | `documents.html` | Upload, list and delete knowledge base documents |
 | Search | `search.html` | Search the knowledge base with filters |
-| Evaluation | `evaluation.html` | Run the evaluation and see the scores |
+| Evaluation | `evaluation.html` | Run the evaluation, see the scores and browse past runs |
 | Usage metrics | `metrics.html` | Requests, speed, tokens and cost |
 | AI providers | `settings.html` | Save, switch and delete AI configurations |
 
@@ -161,6 +169,8 @@ To add a page, create the HTML file and its script in `js/pages/`, and add one l
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
 | POST | `/api/evaluations/run` | Run the evaluation dataset and store the result |
+| GET | `/api/evaluations/runs` | Every stored run with its summary, newest first |
+| GET | `/api/evaluations/runs/{id}` | One stored run with the result of every question |
 | GET | `/api/llm/metrics` | Requests, errors, latency (average and p95), tokens, estimated cost, cache hit rate, counts by status, model and prompt version |
 
 ### Saved AI configurations
@@ -282,20 +292,22 @@ Prompts live in `app/services/prompts.py`, keyed by version (`grounded_support` 
 | Escalation accuracy | For cases where sources conflict: share correctly sent to review |
 | Unsupported answers | Verified answers that fail the faithfulness or correctness check |
 
+Relevance, faithfulness and correctness are averaged over the questions the assistant answered. Declined questions are not scored, because a declined question has no answer to score. The answer rate and abstention accuracy cover them.
+
 Each case gets one label: `good`, `weak_retrieval`, `missed_answer`, `unsupported_answer`, `correct_abstention`, or `correct_escalation`.
 
 **Limitations of these metrics.** Relevance, faithfulness and correctness are word-overlap measures. They run offline, free and repeatably. They also undercount an accurate answer that paraphrases the source. The `unsupported_answer` label therefore means "a verified answer with low word overlap", not "a proven wrong answer". Reading the examples in the report is the way to tell which is which. An LLM-as-judge evaluator (for example RAGAS) would be more accurate, but it costs a model call per metric. It is the next step, and the dataset and runner are ready for it.
 
 ### Latest run (`evaluation/reports/latest.md`)
-Run on the sample knowledge base with the configured Gemini model, 13 cases:
+Run on the sample knowledge base with the configured Gemini model. This run used the first version of the dataset (13 cases), before the two `hard_paraphrase` cases were added. Its report also counted the three declined questions as 0 for relevance and faithfulness. The table below leaves them out, as the evaluator does now, so those two values are higher than in `latest.md`:
 
 | Metric | Result |
 |---|---|
 | Precision@3 | 0.57 |
 | Recall@3 | 1.00 |
 | Answer rate | 0.62 (8 of 13) |
-| Relevance | 0.50 |
-| Faithfulness | 0.57 |
+| Relevance | 0.65 |
+| Faithfulness | 0.74 |
 | Correctness (word F1) | 0.55 |
 | Abstention accuracy | 1.00 (3 of 3 unanswerable questions declined) |
 | Escalation accuracy | 1.00 (conflicting refund policy escalated) |
@@ -303,7 +315,7 @@ Run on the sample knowledge base with the configured Gemini model, 13 cases:
 
 What the examples show:
 - **Good answer:** "How do I reset my password?" is answered from the FAQ, with the expiry time and the spam-folder step, and cites `faq_orders_and_accounts.md`.
-- **Weak retrieval:** none of the 13 cases missed an expected document within the top 3, so no case has the `weak_retrieval` label. Precision is lower because the top 3 often include chunks from documents that are not expected for that question, such as the payments guide for an order-tracking question.
+- **Weak retrieval:** none of these 13 cases missed an expected document within the top 3. The two cases added since then do: "Is Bitcoin OK for checkout?" shares no words with the product guide that answers it (see `evaluation/reports/examples.md`). Precision is lower because the top 3 often include chunks from documents that are not expected for that question, such as the payments guide for an order-tracking question.
 - **Unsupported answers:** the four `unsupported_answer` cases are accurate replies that paraphrase the source. Their word overlap is below the threshold, so they are counted as unverified. This is the limitation described above.
 - **Conflicting information:** for "What is the refund window?", the assistant reports that one source says 14 days and the other 30 days, and asks for human review.
 - **Unsupported question:** "Do you give free flights to Paris with every order?" gets `insufficient_evidence` and no invented answer.
@@ -370,4 +382,4 @@ Each required scenario is covered by an automated test, and can be reproduced ag
 - Rate limits are per process. With several server processes, use a shared store or a gateway.
 - The Redis cache is not covered by an automated test.
 - The evaluation metrics are word-overlap proxies. Read the examples before drawing conclusions from the scores.
-- The evaluation page shows only the latest run started in that browser tab. Runs are stored, but there is no endpoint to read past ones.
+- Search misses questions that share no words with the document. The two `hard_paraphrase` evaluation cases show this.

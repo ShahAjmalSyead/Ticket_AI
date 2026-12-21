@@ -3,13 +3,16 @@ from pathlib import Path
 
 import pytest
 
+from app.api.tickets import get_ai_provider
 from app.integrations.base import AIProvider, ProviderTurn
+from app.main import app
 from app.models.trace import EvaluationRun
 from app.repositories.knowledge_repository import KnowledgeRepository
 from app.repositories.trace_repository import TraceRepository
 from app.services.embeddings import LocalHashingEmbedder
 from app.services.evaluation_service import (
     DEFAULT_DATASET,
+    REPORTS_DIR,
     faithfulness,
     load_dataset,
     run_and_store,
@@ -20,6 +23,7 @@ from app.services.grounded_assist_service import GroundedAssistService
 from app.services.retrieval import HybridRetriever
 from app.services.sample_knowledge import KNOWLEDGE_BASE_DIR
 from app.services.evaluation_service import RAGEvaluator
+from evaluation.examples import run_examples, to_markdown
 from tests.helpers import ScriptedProvider, draft_json
 
 
@@ -105,7 +109,52 @@ def test_when_the_assistant_always_abstains_the_scores_match_the_expected_outcom
     assert summary["safety"]["escalation_accuracy"] == 1.0
     assert summary["safety"]["unsupported_answers"] == 0
     answerable = [r for r in results if r["expected_outcome"] == "answer"]
-    assert answerable and all(r["label"] == "missed_answer" for r in answerable)
+    assert answerable and {r["label"] for r in answerable} == {"missed_answer", "weak_retrieval"}
+
+
+def test_the_dataset_has_questions_that_retrieval_misses(seeded):
+    _, cases = load_dataset(DEFAULT_DATASET)
+    hard = [c for c in cases if c.kind == "hard_paraphrase"]
+    _, results = RAGEvaluator(make_retriever(seeded), make_assist(seeded, NoAnswerProvider())).run(hard)
+
+    assert hard and all(r["recall_at_k"] == 0.0 and r["label"] == "weak_retrieval" for r in results)
+
+
+def test_declined_questions_do_not_lower_the_answer_scores(seeded):
+    _, cases = load_dataset(DEFAULT_DATASET)
+    evaluator = RAGEvaluator(make_retriever(seeded), make_assist(seeded, ExtractiveProvider()))
+    summary, results = evaluator.run(cases)
+
+    declined = [r for r in results if r["status"] == "insufficient_evidence"]
+    assert declined and all(
+        r["relevance"] is None and r["faithfulness"] is None and r["reply_preview"] is None for r in declined
+    )
+    scores = [r["faithfulness"] for r in results if r["status"] != "insufficient_evidence"]
+    assert summary["answers"]["faithfulness"] == pytest.approx(sum(scores) / len(scores), abs=1e-4)
+
+
+def test_examples_get_the_label_they_illustrate():
+    scored = run_examples()
+
+    assert {i["result"]["label"] for i in scored} == {"good", "weak_retrieval", "unsupported_answer"}
+    for item in scored:
+        assert item["result"]["label"] == item["example"]["expected_label"], item["example"]["title"]
+    # The saved report must match what the command produces now.
+    assert (REPORTS_DIR / "examples.md").read_text(encoding="utf-8") == to_markdown(scored)
+
+
+def test_stored_runs_can_be_read_back(client):
+    assert client.get("/api/evaluations/runs").json() == []
+    app.dependency_overrides[get_ai_provider] = lambda: NoAnswerProvider()
+    first = client.post("/api/evaluations/run").json()
+    second = client.post("/api/evaluations/run").json()
+
+    listed = client.get("/api/evaluations/runs").json()
+
+    assert [r["run_id"] for r in listed] == [second["run_id"], first["run_id"]]
+    assert "results" not in listed[0] and listed[0]["summary"] == second["summary"]
+    assert client.get(f"/api/evaluations/runs/{first['run_id']}").json() == first
+    assert client.get("/api/evaluations/runs/999").status_code == 404
 
 
 def test_retrieval_metrics_are_reported_for_cases_with_expected_sources(seeded):

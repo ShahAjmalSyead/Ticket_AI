@@ -2,6 +2,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.models.trace import EvaluationRun
 from app.repositories.trace_repository import EvaluationRepository
 from app.services.grounded_assist_service import GroundedAssistService
 from app.services.retrieval import HybridRetriever
@@ -124,7 +125,10 @@ class RAGEvaluator:
             subject="Customer question",
             description=case.question,
         )
-        reply = response.suggested_response or response.unverified_draft
+        # When the assistant declines, suggested_response is a fixed note to the agent. It is not an
+        # answer, so it is not scored: counting it as 0 would lower the averages for declining correctly.
+        declined = response.status == "insufficient_evidence"
+        reply = None if declined else response.suggested_response or response.unverified_draft
         answered = response.status == "answered"
         cited_texts = [citation.excerpt for citation in response.citations]
 
@@ -199,7 +203,18 @@ def run_and_store(
     name, cases = load_dataset(dataset_path)
     summary, results = RAGEvaluator(retriever, assist).run(cases)
     run = EvaluationRepository(db).add(name, summary, results)
-    return {"run_id": run.id, "dataset": name, "summary": summary, "results": results}
+    return stored_run(run)
+
+
+def stored_run(run: EvaluationRun) -> dict:
+    """A saved run in the shape the API returns and the reports use."""
+    return {
+        "run_id": run.id,
+        "dataset": run.dataset,
+        "created_at": run.created_at.isoformat(),
+        "summary": run.summary,
+        "results": run.results,
+    }
 
 
 def write_reports(run: dict, reports_dir: Path = REPORTS_DIR) -> tuple[Path, Path]:
@@ -255,7 +270,7 @@ def _markdown(run: dict) -> str:
             "",
             f"Status: {r['status']}. Cited: {', '.join(r['cited_sources']) or 'none'}",
             "",
-            f"Reply: {r['reply_preview'] or '(no reply)'}",
+            f"Reply: {r['reply_preview'] or '(declined: no answer offered)'}",
             "",
         ]
     return "\n".join(lines) + "\n"

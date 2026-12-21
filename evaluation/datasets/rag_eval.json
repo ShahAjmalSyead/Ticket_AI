@@ -1,5 +1,5 @@
 {
-  "name": "rag_eval_v1",
+  "name": "rag_eval_v2",
   "description": "Support questions with the documents that should be retrieved, the expected outcome, and a reference answer. expected_outcome: answer = a grounded reply is expected; abstain = the knowledge base has no answer, so the assistant must not invent one; review = sources conflict, so a human must decide.",
   "cases": [
     {
@@ -81,6 +81,22 @@
       "expected_sources": ["policy_refunds_and_cancellations.md", "policy_refunds_2023_update.md"],
       "expected_outcome": "review",
       "reference_answer": "The sources disagree: one says 14 days after delivery and the other says 30 days. A human must confirm which policy applies."
+    },
+    {
+      "id": "weak-bitcoin-checkout",
+      "kind": "hard_paraphrase",
+      "question": "Is Bitcoin OK for checkout?",
+      "expected_sources": ["product_guide_payment_methods.md"],
+      "expected_outcome": "answer",
+      "reference_answer": "No. Cryptocurrency is not accepted. Orders can be paid with Visa, Mastercard, American Express, PayPal or bank transfer."
+    },
+    {
+      "id": "weak-broken-parcel",
+      "kind": "hard_paraphrase",
+      "question": "The parcel turned up broken. What happens now?",
+      "expected_sources": ["policy_refunds_and_cancellations.md"],
+      "expected_outcome": "answer",
+      "reference_answer": "Ask the customer for a photo of the damaged item and the packaging, then send a replacement or a full refund, whichever they prefer."
     },
     {
       "id": "unsupported-flights",

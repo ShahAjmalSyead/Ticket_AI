@@ -23,6 +23,14 @@
       <div id="page-message" class="message" role="status"></div>
     </section>
 
+    <section>
+      <h2>Past runs</h2>
+      <p id="no-runs" class="muted" hidden>No runs yet.</p>
+      <label id="run-picker" hidden style="margin-top:0">Show
+        <select id="run-select"></select>
+      </label>
+    </section>
+
     <div id="results" hidden>
       <section>
         <h2 id="run-title"></h2>
@@ -31,6 +39,7 @@
       </section>
       <section>
         <h2>Results by question</h2>
+        <p class="muted">Open a question to see the sources found and the start of the reply.</p>
         <div class="table-wrap">
           <table>
             <thead>

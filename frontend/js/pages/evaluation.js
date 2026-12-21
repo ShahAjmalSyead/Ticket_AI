@@ -1,5 +1,6 @@
 import {
-  $, ASSIST_STATUS, EVALUATION_API, badge, clearMessage, esc, percent, request, showMessage, tiles, whileBusy,
+  $, ASSIST_STATUS, EVALUATIONS_API, badge, clearMessage, dateTime, esc, percent, request, showMessage, tiles,
+  whileBusy,
 } from "../common.js";
 
 const LABELS = {
@@ -10,8 +11,6 @@ const LABELS = {
   missed_answer: ["Missed answer", "warn"],
   unsupported_answer: ["Unsupported answer", "bad"],
 };
-// There is no API to read past runs, so the last result is kept for this browser tab.
-const LAST_RUN = "last-evaluation-run";
 
 function render(run) {
   const { cases, retrieval, answers, safety } = run.summary;
@@ -30,7 +29,14 @@ function render(run) {
   ]);
   $("case-rows").innerHTML = run.results.map(r => `
     <tr>
-      <td>${esc(r.question)}</td>
+      <td>
+        <details>
+          <summary>${esc(r.question)}</summary>
+          <div class="excerpt">Expected source: ${esc(r.expected_sources.join(", ") || "none")}
+Sources found: ${esc(r.retrieved_sources.join(", ") || "none")}
+Reply (start): ${esc(r.reply_preview || "declined, no answer offered")}</div>
+        </details>
+      </td>
       <td>${esc(r.expected_outcome)}</td>
       <td>${badge(...(ASSIST_STATUS[r.status] || [r.status]))}</td>
       <td>${esc(percent(r.precision_at_k))}</td>
@@ -42,14 +48,36 @@ function render(run) {
   $("results").hidden = false;
 }
 
+async function showRun(id) {
+  clearMessage("page-message");
+  try {
+    const run = await request("GET", `${EVALUATIONS_API}/runs/${id}`);
+    if ($("run-select").value === String(id)) render(run);  // another run was chosen meanwhile
+  } catch (err) {
+    showMessage("page-message", err.message, "error");
+  }
+}
+
+// Fills the list of past runs and shows the newest one.
+async function loadRuns() {
+  const runs = await request("GET", `${EVALUATIONS_API}/runs`);
+  $("no-runs").hidden = runs.length > 0;
+  $("run-picker").hidden = runs.length === 0;
+  if (!runs.length) return;
+  $("run-select").innerHTML = runs.map(r =>
+    `<option value="${r.run_id}">Run #${r.run_id}, ${esc(dateTime(r.created_at))} (${esc(r.dataset)})</option>`).join("");
+  await showRun(runs[0].run_id);
+}
+
+$("run-select").addEventListener("change", (e) => showRun(e.target.value));
+
 $("run-btn").addEventListener("click", (e) => {
   if (!confirm("Run the evaluation now? It calls the active AI provider for every question.")) return;
   clearMessage("page-message");
   whileBusy(e.target, async () => {
     try {
-      const run = await request("POST", EVALUATION_API);
-      sessionStorage.setItem(LAST_RUN, JSON.stringify(run));
-      render(run);
+      const run = await request("POST", `${EVALUATIONS_API}/run`);
+      await loadRuns();
       showMessage("page-message", `Run #${run.run_id} finished and was saved.`, "ok");
     } catch (err) {
       showMessage("page-message", err.message, "error");
@@ -57,5 +85,4 @@ $("run-btn").addEventListener("click", (e) => {
   });
 });
 
-const last = sessionStorage.getItem(LAST_RUN);
-if (last) render(JSON.parse(last));
+loadRuns().catch(err => showMessage("page-message", err.message, "error"));

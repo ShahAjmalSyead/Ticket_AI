@@ -5,7 +5,7 @@ export const DOCUMENTS_API = "/api/knowledge/documents";
 export const SEARCH_API = "/api/knowledge/search";
 export const CONFIGS_API = "/api/llm/configurations";
 export const METRICS_API = "/api/llm/metrics";
-export const EVALUATION_API = "/api/evaluations/run";
+export const EVALUATIONS_API = "/api/evaluations";
 
 export const CATEGORIES = ["Technical", "Billing", "Account", "General"];
 export const DOCUMENT_TYPES = ["FAQ", "Troubleshooting", "Policy", "Product Doc", "Resolved Ticket"];
