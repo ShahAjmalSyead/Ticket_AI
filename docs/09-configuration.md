@@ -80,15 +80,17 @@ When a backup is used, the ticket text is sent to that provider too.
 
 ## Cost tracking
 
+Set prices with **Set price** on the [AI providers page](10-user-guide.md#ai-providers). This variable is an alternative, for example for a model that is only set in `.env`.
+
 | Variable | Required | Default | Purpose |
 |---|---|---|---|
-| `LLM_PRICING_JSON` | No | Empty | Prices in USD per million tokens. Models not listed show an unknown cost |
+| `LLM_PRICING_JSON` | No | Empty | Prices in USD per million tokens, only used for models that have no price in the application |
 
 ```ini
 LLM_PRICING_JSON={"YOUR_MODEL_ID": {"input_per_million": 0.4, "output_per_million": 1.6}}
 ```
 
-The numbers are only an example. Use the current prices of your provider. If the text is not valid JSON, cost tracking is turned off and a warning is logged.
+The numbers are only an example. Use the current prices of your provider. If the text is not valid JSON, it is ignored and a warning is logged.
 
 ## Continuous integration
 

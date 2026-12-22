@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, Float, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -29,7 +29,12 @@ class LLMTrace(Base):
     latency_ms: Mapped[float] = mapped_column(Float)
     input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    estimated_cost: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Costs in USD at the prices of that moment, never recalculated. None when a price was unknown.
+    # The first three are also None for requests recorded before they were added.
+    usage_estimated: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    input_cost: Mapped[float | None] = mapped_column(Float, nullable=True)
+    output_cost: Mapped[float | None] = mapped_column(Float, nullable=True)
+    estimated_cost: Mapped[float | None] = mapped_column(Float, nullable=True)  # the total
     error_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
     # Written by this app, never the provider's own text (see tracing.safe_message).
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)

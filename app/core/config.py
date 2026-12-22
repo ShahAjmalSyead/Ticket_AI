@@ -34,8 +34,8 @@ class Settings(BaseSettings):
     retrieval_top_k: int = 4
     embedding_batch_size: int = 64
 
-    # Optional cost tracking, e.g. {"gpt-4.1-mini": {"input_per_million": 0.4, "output_per_million": 1.6}}.
-    # Costs are only estimated for models listed here.
+    # Optional prices for models that have none in the model_prices table (see services/pricing.py),
+    # e.g. {"gpt-4.1-mini": {"input_per_million": 0.4, "output_per_million": 1.6}}.
     llm_pricing_json: str = ""
 
     model_config = SettingsConfigDict(env_file=".env")

@@ -16,6 +16,7 @@ from app.core.exceptions import (
 )
 from app.integrations.factory import default_model
 from app.repositories.llm_config_repository import LLMConfigRepository
+from app.repositories.trace_repository import TraceRepository
 from app.schemas.llm_config import (
     ConnectionTestRequest,
     ConnectionTestResponse,
@@ -27,6 +28,8 @@ from app.schemas.llm_config import (
     LLMProviderUpdate,
 )
 from app.services.llm_config_service import LLMConfigService
+from app.services.pricing import load_pricing
+from app.services.tracing import Trace
 
 router = APIRouter(prefix="/api/llm", tags=["llm"])
 
@@ -115,14 +118,18 @@ def list_configurations(service: LLMConfigService = Depends(get_llm_config_servi
 )
 def test_connection(
     data: ConnectionTestRequest,
+    db: Session = Depends(get_db),
     service: LLMConfigService = Depends(get_llm_config_service),
 ):
-    """Send one short message to a saved or unsaved model. Saves nothing.
+    """Send one short message to a saved or unsaved model. Saves no settings, only the tokens and cost.
 
     A failed connection is a normal result here: it returns 200 with ok=false and the reason.
     """
     with _http_errors():
-        return service.test_connection(data, settings.llm_timeout_seconds)
+        trace = Trace("connection_test", pricing=load_pricing(db, settings.llm_pricing_json))
+        result = service.test_connection(data, settings.llm_timeout_seconds, trace)
+        TraceRepository(db).add_safely(trace.to_record())
+        return result
 
 
 @router.get("/configurations/{config_id}", response_model=LLMConfigResponse)

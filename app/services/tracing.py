@@ -1,6 +1,4 @@
 import hashlib
-import json
-import logging
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -8,43 +6,7 @@ from typing import Any
 
 from app.core.exceptions import AIProviderError
 from app.integrations.base import AIProvider, ChatMessage, ProviderTurn, ToolSpec
-
-logger = logging.getLogger(__name__)
-
-
-def parse_pricing(raw: str) -> dict[str, dict[str, float]]:
-    """Read LLM_PRICING_JSON. Returns {} if it is empty or invalid, so tracing never blocks a request."""
-    if not raw.strip():
-        return {}
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError:
-        logger.warning("LLM_PRICING_JSON is not valid JSON. Cost tracking is turned off.")
-        return {}
-    if not isinstance(data, dict):
-        logger.warning("LLM_PRICING_JSON must be a JSON object. Cost tracking is turned off.")
-        return {}
-    return data
-
-
-def estimate_cost(
-    pricing: dict[str, dict[str, float]],
-    model: str | None,
-    input_tokens: int | None,
-    output_tokens: int | None,
-) -> float | None:
-    """Estimated USD cost, or None when the model's prices or the token counts are unknown."""
-    if model is None or model not in pricing or input_tokens is None or output_tokens is None:
-        return None
-    price = pricing[model]
-    try:
-        return round(
-            input_tokens / 1_000_000 * float(price["input_per_million"])
-            + output_tokens / 1_000_000 * float(price["output_per_million"]),
-            8,
-        )
-    except (KeyError, TypeError, ValueError):
-        return None
+from app.services.pricing import Pricing, add, calculate_cost, count_tokens
 
 
 def fingerprint(text: str) -> str:
@@ -70,7 +32,7 @@ class Trace:
 
     operation: str
     ticket_id: int | None = None
-    pricing: dict[str, dict[str, float]] = field(default_factory=dict)
+    pricing: Pricing = field(default_factory=dict)
     spans: list[dict[str, Any]] = field(default_factory=list)
     status: str = "ok"
     error_type: str | None = None
@@ -80,9 +42,12 @@ class Trace:
     prompt_version: str | None = None
     input_tokens: int | None = None
     output_tokens: int | None = None
-    estimated_cost: float | None = None
+    usage_estimated: bool = False  # True when a provider did not report its tokens
+    input_cost: float | None = None
+    output_cost: float | None = None
+    estimated_cost: float | None = None  # input and output together
     scores: dict[str, Any] | None = None
-    _costs: list[float | None] = field(default_factory=list)
+    _unpriced: bool = False
     _started: float = field(default_factory=time.perf_counter)
 
     @contextmanager
@@ -117,13 +82,36 @@ class Trace:
                 details.update(provider=self.provider, model=self.model)
                 if failures := getattr(provider, "failures", None):
                     details["failed_calls"] = list(failures)
-            cost = estimate_cost(self.pricing, self.model, turn.input_tokens, turn.output_tokens)
-            details.update(input_tokens=turn.input_tokens, output_tokens=turn.output_tokens, estimated_cost=cost)
-            self.add_tokens(turn.input_tokens, turn.output_tokens)
-            # Each call is priced at its own model's rate. If one price is unknown, so is the total.
-            self._costs.append(cost)
-            self.estimated_cost = None if None in self._costs else round(sum(self._costs), 8)
+            self._record_usage(details, *count_tokens(messages, tools, turn))
             return turn
+
+    def _record_usage(self, details: dict[str, Any], input_tokens: int, output_tokens: int, estimated: bool) -> None:
+        """Price one call at the rate of the model that answered it, and add it to the totals.
+
+        The prices are stored with the call, so a later price change never alters its cost.
+        """
+        cost = calculate_cost(self.pricing, self.provider, self.model, input_tokens, output_tokens)
+        details.update(
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            usage="estimated" if estimated else "reported",
+            input_cost=cost and cost.input_cost,
+            output_cost=cost and cost.output_cost,
+            estimated_cost=cost and cost.total,
+            input_per_million=cost and cost.input_per_million,
+            output_per_million=cost and cost.output_per_million,
+        )
+        self.input_tokens = (self.input_tokens or 0) + input_tokens
+        self.output_tokens = (self.output_tokens or 0) + output_tokens
+        self.usage_estimated = self.usage_estimated or estimated
+        # If the price of one call is unknown, so is the total of the request.
+        self._unpriced = self._unpriced or cost is None
+        if cost is None or self._unpriced:
+            self.input_cost = self.output_cost = self.estimated_cost = None
+            return
+        self.input_cost = add(self.input_cost or 0, cost.input_cost)
+        self.output_cost = add(self.output_cost or 0, cost.output_cost)
+        self.estimated_cost = add(self.input_cost, self.output_cost)
 
     def search(self, retriever, query: str, **options):
         """Search the knowledge base and record retrieval and reranking as two steps.
@@ -172,13 +160,6 @@ class Trace:
         self.error_type = type(exc).__name__
         self.error_message = safe_message(exc)
 
-    def add_tokens(self, input_tokens: int | None, output_tokens: int | None) -> None:
-        """Add up tokens across calls (one request can make more than one call)."""
-        if input_tokens is not None:
-            self.input_tokens = (self.input_tokens or 0) + input_tokens
-        if output_tokens is not None:
-            self.output_tokens = (self.output_tokens or 0) + output_tokens
-
     def total_latency_ms(self) -> float:
         return round((time.perf_counter() - self._started) * 1000, 2)
 
@@ -193,6 +174,9 @@ class Trace:
             "latency_ms": self.total_latency_ms(),
             "input_tokens": self.input_tokens,
             "output_tokens": self.output_tokens,
+            "usage_estimated": self.usage_estimated,
+            "input_cost": self.input_cost,
+            "output_cost": self.output_cost,
             "estimated_cost": self.estimated_cost,
             "error_type": self.error_type,
             "error_message": self.error_message,

@@ -118,7 +118,15 @@ Shows what happened in each AI request: which passages were found, which model a
 
 ![Usage metrics page](images/metrics.png)
 
-Shows the number of requests, errors, speed, tokens and cost. Cost shows as "Unknown" until an administrator [enters prices](09-configuration.md#cost-tracking).
+Shows the number of requests, errors, speed and tokens, and what the AI costs:
+
+- **API cost** shows the cost of input, output and both together, in US dollars.
+- **By provider** and **By model** let you compare use and cost.
+- **"Pricing unavailable"** means that no price is set for this model. [Set one](#ai-providers) to see the cost of new requests.
+
+**To predict a cost:** choose a model, enter the number of requests, and press **Predict**. The tokens are filled in with the average of past requests. Nothing is sent to the AI.
+
+These costs are calculated. The bill from your provider is the exact amount.
 
 ## AI providers
 
@@ -140,6 +148,7 @@ The first working model is used at once.
 | **Use as backup** | Used when the main model fails |
 | **Test** | Checks that the key and model work |
 | **Change key** | Replaces the API key |
+| **Set price** | Sets the price of input and output tokens, from the provider's price page. Older costs do not change |
 | **Delete** | Removes the model. The one in use cannot be deleted |
 
 Changes here affect everyone who uses the application.

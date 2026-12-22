@@ -40,6 +40,7 @@ Creates the FastAPI application. It runs the table setup at startup, turns unexp
 | `replies.py` | List, approve and reject drafts | Reply review service |
 | `knowledge.py` | Upload, list, delete and search documents | Knowledge service, retriever |
 | `llm_config.py` | AI providers and saved models | LLM config service |
+| `pricing.py` | Model prices and cost predictions | Pricing repository, `services/pricing.py` |
 | `observability.py` | Traces, metrics and prompt versions | Trace repository, metrics service |
 | `evaluations.py` | Run and list evaluations | Evaluation service |
 | `dependencies.py` | Shared cache, embedder and rate limiter | `cache.py`, `embeddings.py`, `rate_limit.py` |
@@ -53,6 +54,7 @@ Creates the FastAPI application. It runs the table setup at startup, turns unexp
 | `reply.py` | Drafts, approval and rejection |
 | `knowledge.py`, `search.py` | Documents, search requests and results |
 | `llm_config.py` | Providers and models, with the base URL checks |
+| `pricing.py` | Model prices and predictions |
 | `trace.py` | Traces and prompt versions |
 
 ## `app/services/`: business rules
@@ -74,15 +76,16 @@ Creates the FastAPI application. It runs the table setup at startup, turns unexp
 | `llm_config_service.py` | Rules for providers, models and keys |
 | `evaluation_service.py`, `text_metrics.py` | Evaluation runs and quality scores |
 | `tracing.py`, `metrics_service.py` | Records each AI request, and adds up the totals |
+| `pricing.py` | Finds the price of a model, calculates costs, estimates missing token counts |
 | `cache.py`, `rate_limit.py` | Cache and request limits, in memory or in Redis |
 
 ## `app/repositories/`: database access
 
-`ticket_repository.py`, `reply_repository.py`, `knowledge_repository.py`, `llm_config_repository.py` and `trace_repository.py` (which also holds evaluation runs). Services use them for all database work.
+`ticket_repository.py`, `reply_repository.py`, `knowledge_repository.py`, `llm_config_repository.py`, `pricing_repository.py` and `trace_repository.py` (which also holds evaluation runs). Services use them for all database work.
 
 ## `app/models/`: tables
 
-`ticket.py`, `reply.py`, `knowledge.py`, `llm_config.py` and `trace.py`. See [Database documentation](08-database-documentation.md).
+`ticket.py`, `reply.py`, `knowledge.py`, `llm_config.py`, `pricing.py` and `trace.py`. See [Database documentation](08-database-documentation.md).
 
 ## `app/integrations/`: AI providers
 
@@ -102,6 +105,7 @@ Creates the FastAPI application. It runs the table setup at startup, turns unexp
 | `database.py` | Database connection and sessions |
 | `migrations.py` | Creates and upgrades tables at startup |
 | `encryption.py` | Encrypts, decrypts and masks API keys |
+| `starter_prices.json` | Prices copied once into a new `model_prices` table |
 | `exceptions.py` | The application's own error types |
 
 ## `frontend/`: web pages

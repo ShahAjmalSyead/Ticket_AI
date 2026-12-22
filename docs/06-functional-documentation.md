@@ -16,6 +16,7 @@ This document explains what each feature does and how it works inside. For steps
 | [6.8 Evaluation](#68-evaluation) | Evaluation |
 | [6.9 Traces and usage metrics](#69-traces-and-usage-metrics) | Request traces, Usage metrics |
 | [6.10 Reliability](#610-reliability) | None: works in the background |
+| [6.11 Cost tracking](#611-cost-tracking) | Usage metrics, Request traces, AI providers |
 
 ## 6.1 Ticket management
 
@@ -266,9 +267,9 @@ A run makes at least one AI call per question, so it can cost money. The scores,
 | AI answer | Provider, model, tokens, cost, and failed tries |
 
 - **Never recorded:** prompts sent, ticket text, customer names or emails, API keys.
-- **Cost** is estimated only for models listed in `LLM_PRICING_JSON`. Otherwise it shows as unknown.
+- **Cost** needs a price for the model, see [6.11](#611-cost-tracking).
 - **Quality scores** (relevance and faithfulness) are added to grounded replies. They compare words, not meaning.
-- **Test** on the AI providers page is not traced.
+- **Test** on the AI providers page is recorded too, because it also uses tokens.
 
 **Prompt versions.** Each trace and draft records the prompt version, for example `grounded_support@v1`. To change a prompt, add a new version in `prompts.py` and select it in `ACTIVE_VERSIONS`. Never edit an existing version; a test checks this.
 
@@ -286,3 +287,56 @@ A run makes at least one AI call per question, so it can cost money. The scores,
 With the default settings, one AI step takes about 105 seconds at most: 45, plus one last call of 30, plus 30 for the backup. An analysis can have several steps.
 
 When every provider fails, ticket analysis returns `502` with a clear reason, and a grounded reply returns `needs_review` and asks for a manual answer.
+
+## 6.11 Cost tracking
+
+| | |
+|---|---|
+| **What it does** | Calculates the cost of every AI call, adds up the totals, and predicts future costs |
+| **Why** | Shows what the AI costs, and which model is cheaper |
+| **Input** | Tokens from the AI provider, and the price of the model |
+| **Output** | Input cost, output cost and total cost in USD |
+| **Code** | `app/services/pricing.py`, `app/api/pricing.py`, `pricing_repository.py`, `tracing.py`, `metrics_service.py` |
+| **API** | [Model prices](07-api-documentation.md#model-prices) |
+
+```mermaid
+flowchart TD
+    A["AI call answered"] --> B{"Did the provider<br/>report the tokens?"}
+    B -->|yes| C["Use its numbers"]
+    B -->|no| D["Estimate them,<br/>marked as estimated"]
+    C --> E{"Is there a price for this<br/>provider and model?"}
+    D --> E
+    E -->|yes| F["Calculate the cost"]
+    E -->|no| G["Pricing unavailable"]
+    F --> H["Save tokens, price and cost<br/>in the trace"]
+    G --> H
+```
+
+**Calculation**
+
+```text
+Input cost  = input tokens  / 1,000,000 x input price
+Output cost = output tokens / 1,000,000 x output price
+Total cost  = input cost + output cost
+```
+
+| Model | Tokens in / out | Price in / out | Input cost | Output cost | Total |
+|---|---|---|---|---|---|
+| OpenAI `gpt-6.2-sol` | 1,500 / 400 | $2.00 / $10.00 | $0.003000 | $0.004000 | $0.007000 |
+| Gemini `gemini-3.5-flash-lite` | 2,000 / 600 | $0.30 / $2.50 | $0.000600 | $0.001500 | $0.002100 |
+| Groq `openai/gpt-oss-120b` | 10,000 / 1,000 | $0.33 / $0.71 | $0.003300 | $0.000710 | $0.004010 |
+
+**Rules**
+
+- **The model that answered counts.** After switching models, the next request uses the new model's price. If the backup answers, its price is used. A request with several AI calls prices each call separately.
+- **Prices are data, not code.** They are in the table `model_prices` and are changed with **Set price** on the AI providers page. A new model needs no code change. Some prices are entered at the start, read from the providers' price pages on December 22, 2026. Check them, because the application does not update prices by itself.
+- **No price, no cost.** The page shows "Pricing unavailable", never a guess. Such calls are left out of the totals, and the page says how many there are.
+- **History stays correct.** The price and cost are saved with each call. A later price change affects new requests only.
+- **Missing token counts** are estimated as one token for every four characters, and marked as estimated.
+
+**Limits**
+
+- Discounts for cached input, batch or long-context rates, and taxes are not included. The provider's bill is the exact amount.
+- A call that failed has no cost, because the provider's error does not report tokens. The bill can still include it.
+- Requests from before this feature have no split into input and output cost.
+- A model saved with its own base URL uses the price of its provider.

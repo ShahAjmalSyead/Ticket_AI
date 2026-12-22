@@ -14,7 +14,7 @@
   <main>
     <div class="page-head">
       <h1>Usage metrics</h1>
-      <p>Requests, speed, tokens and cost of all ticket analyses, grounded replies and evaluations. <a href="traces.html">See each request</a></p>
+      <p>Requests, speed, tokens and cost of all ticket analyses, grounded replies, evaluations and connection tests. <a href="traces.html">See each request</a></p>
     </div>
 
     <section>
@@ -27,15 +27,49 @@
     </section>
 
     <section>
+      <h2>API cost (USD)</h2>
+      <div id="cost-totals" class="tiles"></div>
+      <div id="cost-note" class="message" role="status"></div>
+    </section>
+
+    <section>
+      <h2>By provider</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Provider</th><th>Requests</th><th>Input tokens</th><th>Output tokens</th><th>Input cost</th><th>Output cost</th><th>Total cost</th></tr>
+          </thead>
+          <tbody id="provider-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
       <h2>By model</h2>
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Model</th><th>Requests</th><th>Errors</th><th>Average time</th><th>Input tokens</th><th>Output tokens</th><th>Estimated cost</th></tr>
+            <tr><th>Provider</th><th>Model</th><th>Requests</th><th>Errors</th><th>Average time</th><th>Input tokens</th><th>Output tokens</th><th>Input cost</th><th>Output cost</th><th>Total cost</th></tr>
           </thead>
           <tbody id="model-rows"></tbody>
         </table>
       </div>
+    </section>
+
+    <section>
+      <h2>Predict the cost</h2>
+      <p class="muted" id="predict-note"></p>
+      <form id="predict-form">
+        <div class="form-grid">
+          <label>Model <select name="model"></select></label>
+          <label>Number of requests <input name="requests" type="number" min="1" max="10000000" value="1000" required /></label>
+          <label>Input tokens per request <input name="input_tokens" type="number" min="0" max="100000000" required /></label>
+          <label>Output tokens per request <input name="output_tokens" type="number" min="0" max="100000000" required /></label>
+        </div>
+        <button type="submit" id="predict-btn">Predict</button>
+      </form>
+      <div id="predict-message" class="message" role="status"></div>
+      <div id="prediction" class="tiles"></div>
     </section>
 
     <section>

@@ -12,6 +12,7 @@ from app.api.evaluations import router as evaluations_router
 from app.api.knowledge import router as knowledge_router
 from app.api.llm_config import router as llm_config_router
 from app.api.observability import router as observability_router
+from app.api.pricing import router as pricing_router
 from app.api.replies import router as replies_router
 from app.api.tickets import router as tickets_router
 from app.core.database import engine
@@ -19,6 +20,7 @@ from app.core.exceptions import RateLimitExceededError
 from app.core.migrations import init_database
 from app.models import knowledge as _knowledge_model  # noqa: F401  (registers knowledge tables)
 from app.models import llm_config as _llm_config_model  # noqa: F401  (registers the LLM config table)
+from app.models import pricing as _pricing_model  # noqa: F401  (registers the model prices table)
 from app.models import reply as _reply_model  # noqa: F401  (registers the reply drafts table)
 from app.models import ticket as _ticket_model  # noqa: F401  (registers the Ticket table)
 from app.models import trace as _trace_model  # noqa: F401  (registers trace and evaluation tables)
@@ -74,6 +76,7 @@ async def rate_limit_handler(request: Request, exc: RateLimitExceededError):
 app.include_router(tickets_router)
 app.include_router(replies_router)
 app.include_router(llm_config_router)
+app.include_router(pricing_router)
 app.include_router(knowledge_router)
 app.include_router(observability_router)
 app.include_router(evaluations_router)

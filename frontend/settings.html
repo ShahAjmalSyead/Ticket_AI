@@ -50,6 +50,27 @@
       </form>
       <div id="form-message" class="message" role="status"></div>
     </section>
+
+    <section id="price-section" hidden>
+      <h2 id="price-title">Price</h2>
+      <p class="muted">Copy the prices from the provider's price page. They apply to new requests only: recorded costs do not change.</p>
+      <form id="price-form">
+        <div class="form-grid">
+          <label>Input price, USD per 1 million tokens
+            <input name="input_per_million" type="number" min="0" max="100000" step="any" required />
+          </label>
+          <label>Output price, USD per 1 million tokens
+            <input name="output_per_million" type="number" min="0" max="100000" step="any" required />
+          </label>
+        </div>
+        <div class="actions">
+          <button type="submit" id="price-save-btn">Save price</button>
+          <button type="button" class="danger" id="price-remove-btn">Remove price</button>
+          <button type="button" class="secondary" id="price-cancel-btn">Cancel</button>
+        </div>
+      </form>
+      <div id="price-message" class="message" role="status"></div>
+    </section>
   </main>
 </body>
 </html>

@@ -11,8 +11,18 @@ def init_database(engine: Engine) -> None:
     Base.metadata.create_all(bind=engine)
     _upgrade_llm_configs(engine)
     _upgrade_builtin_providers(engine)
-    # Older traces have no error message or scores, and older tickets no escalation. They stay empty.
-    _add_columns(engine, "llm_traces", {"error_message": "TEXT", "scores": "JSON"})
+    # Columns that older traces and tickets do not have stay empty for them.
+    _add_columns(
+        engine,
+        "llm_traces",
+        {
+            "error_message": "TEXT",
+            "scores": "JSON",
+            "usage_estimated": "BOOLEAN",
+            "input_cost": "FLOAT",
+            "output_cost": "FLOAT",
+        },
+    )
     _add_columns(
         engine, "tickets", {"escalated_at": "TIMESTAMP WITH TIME ZONE", "escalation_reason": "VARCHAR(500)"}
     )

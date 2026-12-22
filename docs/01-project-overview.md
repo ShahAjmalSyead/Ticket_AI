@@ -45,6 +45,7 @@ Support agents record customer problems as *tickets*. An AI model then helps in 
 | AI providers | Save models and encrypted keys, test, switch, set a backup | [6.7](06-functional-documentation.md#67-ai-provider-management) |
 | Evaluation | Scores search and answers on fixed questions | [6.8](06-functional-documentation.md#68-evaluation) |
 | Traces and metrics | Every AI request step by step, with tokens, cost and errors | [6.9](06-functional-documentation.md#69-traces-and-usage-metrics) |
+| Cost tracking | Input and output cost of every AI call at its model's own price, totals, and predictions | [6.11](06-functional-documentation.md#611-cost-tracking) |
 | Reliability | Timeouts, retries, backup model, caching, rate limits | [6.10](06-functional-documentation.md#610-reliability) |
 
 ## Target users

@@ -13,6 +13,7 @@ Previous: [Troubleshooting](14-troubleshooting.md) | [Documentation home](README
 - Replies must be copied and sent by hand.
 - The ticket list has no pages and no text search.
 - A document cannot be edited, and scanned PDFs cannot be read.
+- Model prices are not updated automatically.
 - Old traces, drafts and evaluation runs are not cleaned up.
 - The clients for OpenAI, Groq and Anthropic have only been tested with simulated services.
 - Package versions are not fixed.

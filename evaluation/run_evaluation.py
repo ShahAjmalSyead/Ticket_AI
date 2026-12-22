@@ -25,8 +25,8 @@ from app.repositories.trace_repository import TraceRepository  # noqa: E402
 from app.services.cache import get_cache  # noqa: E402
 from app.services.evaluation_service import run_and_store, write_reports  # noqa: E402
 from app.services.grounded_assist_service import GroundedAssistService  # noqa: E402
+from app.services.pricing import load_pricing  # noqa: E402
 from app.services.retrieval import HybridRetriever  # noqa: E402
-from app.services.tracing import parse_pricing  # noqa: E402
 
 
 def main() -> int:
@@ -46,7 +46,7 @@ def main() -> int:
             provider,
             TraceRepository(db),
             top_k=settings.retrieval_top_k,
-            pricing=parse_pricing(settings.llm_pricing_json),
+            pricing=load_pricing(db, settings.llm_pricing_json),
         )
         run = run_and_store(db, retriever, assist)
         json_path, md_path = write_reports(run)

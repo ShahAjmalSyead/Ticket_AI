@@ -43,7 +43,7 @@ Set the variables from [Configuration](09-configuration.md), as environment vari
 - Create a new `ENCRYPTION_KEY` and store a copy in a safe place, apart from the database backup.
 - Make `.env` readable only for the user that runs the server.
 - Set `REDIS_URL` if you use several workers.
-- Set `LLM_PRICING_JSON` to see costs.
+- Set the [price of each model](10-user-guide.md#ai-providers) to see costs.
 
 ## Database
 

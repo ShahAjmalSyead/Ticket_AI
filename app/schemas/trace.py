@@ -9,7 +9,7 @@ class TraceSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    operation: str  # analyze, assist or evaluation
+    operation: str  # analyze, assist, evaluation or connection_test
     ticket_id: int | None
     status: str
     provider: str | None
@@ -18,7 +18,10 @@ class TraceSummary(BaseModel):
     latency_ms: float
     input_tokens: int | None
     output_tokens: int | None
-    estimated_cost: float | None
+    usage_estimated: bool | None
+    input_cost: float | None
+    output_cost: float | None
+    estimated_cost: float | None  # input and output together, in USD
     error_type: str | None
     error_message: str | None
     created_at: datetime

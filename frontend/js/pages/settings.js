@@ -1,5 +1,6 @@
 import {
-  $, CONFIGS_API, PROVIDERS_API, badge, clearMessage, esc, request, showMessage, whileBusy,
+  $, CONFIGS_API, NO_PRICE, PRICING_API, PROVIDERS_API, badge, clearMessage, esc, findPrice, priceText, request, showMessage,
+  whileBusy,
 } from "../common.js";
 
 const FALLBACK_API = "/api/llm/fallback";
@@ -9,6 +10,8 @@ const form = $("add-form");
 const fields = form.elements;
 
 let providers = [];
+let prices = [];
+let priceModel = null;  // the saved model whose price is being changed
 let keyModel = null;  // the saved model whose key is being changed, or null when adding
 
 const allModels = () => providers.flatMap(p => p.models);
@@ -17,7 +20,7 @@ const allModels = () => providers.flatMap(p => p.models);
 
 async function load() {
   try {
-    providers = await request("GET", PROVIDERS_API);
+    [providers, prices] = await Promise.all([request("GET", PROVIDERS_API), request("GET", PRICING_API)]);
   } catch (err) {
     if (err.message !== "Not Found") throw err;
     throw new Error("The server is running an older version of the app. Stop it, start it again, then reload this page.");
@@ -27,18 +30,26 @@ async function load() {
   $("model-list").innerHTML = models.map(modelRow).join("");
 }
 
+function priceLine(m) {
+  const price = findPrice(prices, m.provider, m.model);
+  if (!price) return `${badge(NO_PRICE, "warn")} Costs cannot be calculated for this model.`;
+  return esc(priceText(price) + (price.updated_at ? ` · updated ${new Date(price.updated_at).toLocaleDateString()}` : " · from the .env file"));
+}
+
 function modelRow(m) {
   return `
     <div class="model-row ${m.is_active ? "active" : ""}">
       <div>
         <strong>${esc(m.provider_name)}</strong> ${m.is_active ? badge("In use", "good") : ""} ${m.is_fallback ? badge("Backup") : ""}
         <div class="muted">${esc(m.model)}${m.api_key_masked ? ` · key ${esc(m.api_key_masked)}` : ""}</div>
+        <div class="muted">${priceLine(m)}</div>
       </div>
       <div class="buttons" data-model="${m.id}">
         ${m.is_active ? "" : `<button type="button" class="small" data-action="use">Use this</button>
         <button type="button" class="small secondary" data-action="backup">${m.is_fallback ? "Stop using as backup" : "Use as backup"}</button>`}
         <button type="button" class="small secondary" data-action="test">Test</button>
         <button type="button" class="small secondary" data-action="key">Change key</button>
+        <button type="button" class="small secondary" data-action="price">Set price</button>
         ${m.is_active ? "" : `<button type="button" class="small danger" data-action="delete">Delete</button>`}
       </div>
     </div>`;
@@ -62,6 +73,7 @@ const actions = {
   },
   test: async (m) => showMessage("page-message", await test({ config_id: m.id }), "ok"),
   key: (m) => openForm(m),
+  price: (m) => openPrice(m),
   delete: async (m) => {
     if (!confirm(`Delete ${label(m)} and its saved API key?`)) return;
     await request("DELETE", `${CONFIGS_API}/${m.id}`);
@@ -71,6 +83,7 @@ const actions = {
       await request("DELETE", `${PROVIDERS_API}/${provider.id}`);
     }
     if (keyModel?.id === m.id) closeForm();
+    if (priceModel?.id === m.id) closePrice();
     await load();
     showMessage("page-message", `${label(m)} deleted.`, "ok");
   },
@@ -102,6 +115,7 @@ async function test(body) {
 const chosenProvider = () => providers.find(p => p.slug === fields.provider.value);
 
 function openForm(model = null) {
+  closePrice();
   keyModel = model;
   form.reset();
   clearMessage("form-message");
@@ -188,5 +202,57 @@ form.addEventListener("submit", (e) => {
     }
   });
 });
+
+// ---- The price of a saved model ----
+
+const priceForm = $("price-form");
+
+function openPrice(model) {
+  closeForm();
+  priceModel = model;
+  const price = findPrice(prices, model.provider, model.model);
+  clearMessage("price-message");
+  $("price-title").textContent = `Price of ${label(model)}`;
+  priceForm.elements.input_per_million.value = price?.input_per_million ?? "";
+  priceForm.elements.output_per_million.value = price?.output_per_million ?? "";
+  $("price-remove-btn").hidden = !price?.id;
+  $("price-section").hidden = false;
+  $("price-section").scrollIntoView({ block: "nearest" });
+  priceForm.elements.input_per_million.focus();
+}
+
+function closePrice() {
+  priceModel = null;
+  $("price-section").hidden = true;
+}
+
+function changePrice(button, change, message) {
+  const model = priceModel;
+  clearMessage("price-message");
+  whileBusy(button, async () => {
+    try {
+      await change(model);
+      closePrice();
+      await load();
+      showMessage("page-message", message(label(model)), "ok");
+    } catch (err) {
+      showMessage("price-message", err.message, "error");
+    }
+  });
+}
+
+priceForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  changePrice($("price-save-btn"), (m) => request("PUT", PRICING_API, {
+    provider: m.provider,
+    model: m.model,
+    input_per_million: priceForm.elements.input_per_million.valueAsNumber,
+    output_per_million: priceForm.elements.output_per_million.valueAsNumber,
+  }), (name) => `Price of ${name} saved. It is used from the next request on.`);
+});
+$("price-remove-btn").addEventListener("click", (e) => changePrice(e.target,
+  (m) => request("DELETE", `${PRICING_API}/${findPrice(prices, m.provider, m.model).id}`),
+  (name) => `Price of ${name} removed.`));
+$("price-cancel-btn").addEventListener("click", closePrice);
 
 load().catch(err => showMessage("page-message", err.message, "error"));

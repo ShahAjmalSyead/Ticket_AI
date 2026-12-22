@@ -1,10 +1,10 @@
 import {
   $, PROMPTS_API, TRACES_API, TRACE_STATUS, badge, clearMessage, cost, count, dateTime, definitionList, esc,
-  formData, percent, request, seconds, showMessage, tiles, whileBusy,
+  formData, percent, priceText, request, seconds, showMessage, tiles, whileBusy,
 } from "../common.js";
 
 const PAGE_SIZE = 50;
-const OPERATIONS = { analyze: "Ticket analysis", assist: "Grounded reply", evaluation: "Evaluation" };
+const OPERATIONS = { analyze: "Ticket analysis", assist: "Grounded reply", evaluation: "Evaluation", connection_test: "Connection test" };
 const STEPS = { retrieval: "Retrieval", rerank: "Reranking", generation: "AI answer", tool: "Tool call" };
 const SCORES = {
   context_relevance: "Context relevance", relevance: "Answer relevance", faithfulness: "Faithfulness", correctness: "Correctness",
@@ -18,6 +18,10 @@ const statusBadge = (status) => badge(...(TRACE_STATUS[status] || [status]));
 const modelName = (item) => [item.provider, item.model].filter(Boolean).join(" / ");
 // null means the provider did not report the number. That is not the same as 0.
 const number = (value) => value === null || value === undefined ? null : count(value);
+// "Pricing unavailable" is only for a call that used tokens. A failed request can have used none.
+const costOf = (item, name = "estimated_cost") => item.input_tokens === null || item.input_tokens === undefined ? null : cost(item[name]);
+// Requests recorded before the split was added have a total only.
+const splitOf = (t, name) => t[name] === null && t.estimated_cost !== null ? "Not recorded" : costOf(t, name);
 
 // ---- List ----
 
@@ -46,8 +50,8 @@ function renderRows() {
       <td>${esc(modelName(t))}</td>
       <td>${esc(t.prompt_version)}</td>
       <td>${esc(seconds(t.latency_ms))}</td>
-      <td>${esc(number(t.input_tokens))} / ${esc(number(t.output_tokens))}</td>
-      <td>${esc(cost(t.estimated_cost))}</td>
+      <td>${esc(number(t.input_tokens))} / ${esc(number(t.output_tokens))}${t.usage_estimated ? " (estimated)" : ""}</td>
+      <td>${esc(costOf(t))}</td>
       <td>${statusBadge(t.status)}</td>
     </tr>`).join("") || `<tr><td colspan="10" class="muted">No AI requests found.</td></tr>`;
 }
@@ -98,9 +102,11 @@ function renderDetail(t, prompt) {
     <h3>Totals</h3>
     <div class="tiles">${tiles([
       ["Duration", seconds(t.latency_ms)],
-      ["Input tokens", number(t.input_tokens)],
-      ["Output tokens", number(t.output_tokens)],
-      ["Estimated cost", cost(t.estimated_cost)],
+      [t.usage_estimated ? "Input tokens (estimated)" : "Input tokens", number(t.input_tokens)],
+      [t.usage_estimated ? "Output tokens (estimated)" : "Output tokens", number(t.output_tokens)],
+      ["Input cost", splitOf(t, "input_cost")],
+      ["Output cost", splitOf(t, "output_cost")],
+      ["Total cost", costOf(t)],
     ])}</div>
     ${scores.length ? `
       <h3>Quality scores</h3>
@@ -161,7 +167,9 @@ function stepText(span) {
       modelName(span),
       `${number(span.input_tokens) ?? "unknown"} tokens in`,
       `${number(span.output_tokens) ?? "unknown"} tokens out`,
-      typeof span.estimated_cost === "number" ? cost(span.estimated_cost) : "",
+      span.usage === "estimated" ? "estimated, not reported by the provider" : "",
+      costOf(span),
+      typeof span.input_per_million === "number" ? `at ${priceText(span)}` : "",
     ].filter(Boolean).join(" · ");
   }
   return "";

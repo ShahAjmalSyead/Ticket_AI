@@ -30,10 +30,10 @@ from app.services.cache import CacheBackend
 from app.services.embeddings import Embedder
 from app.services.grounded_assist_service import GroundedAssistService
 from app.services.llm_config_service import LLMConfigService
+from app.services.pricing import load_pricing
 from app.services.reply_review_service import ReplyReviewService
 from app.services.retrieval import HybridRetriever
 from app.services.ticket_service import TicketService
-from app.services.tracing import parse_pricing
 
 logger = logging.getLogger(__name__)
 
@@ -142,7 +142,7 @@ def analyze_ticket(
         provider,
         retriever,
         TraceRepository(db),
-        pricing=parse_pricing(settings.llm_pricing_json),
+        pricing=load_pricing(db, settings.llm_pricing_json),
     )
     try:
         return service.analyze_ticket(ticket_id)
@@ -166,7 +166,7 @@ def get_grounded_assist(
         provider,
         TraceRepository(db),
         top_k=settings.retrieval_top_k,
-        pricing=parse_pricing(settings.llm_pricing_json),
+        pricing=load_pricing(db, settings.llm_pricing_json),
     )
 
 

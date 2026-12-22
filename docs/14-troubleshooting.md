@@ -98,8 +98,11 @@ The one marked "In use" on the page. Without one, `.env` is used.
 **How do I use Anthropic Claude?**
 Set `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` in `.env`, or save it [through the API](07-api-documentation.md#post-apillmconfigurations). After that it appears on the page.
 
-**Why is the cost "Unknown"?**
-Prices are not entered. See [Cost tracking](09-configuration.md#cost-tracking).
+**Why does the cost show "Pricing unavailable"?**
+The model had no price when the request was made. Press **Set price** on the AI providers page. It applies to new requests only.
+
+**Why is the cost different from my provider's bill?**
+Discounts, taxes and failed calls are not included. See [Cost tracking](06-functional-documentation.md#611-cost-tracking).
 
 **Can I delete a document that a reply cited?**
 Yes. The draft keeps its own copy of the cited passage.

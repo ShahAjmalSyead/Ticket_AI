@@ -9,7 +9,8 @@ from app.integrations.openai_client import OpenAIProvider
 from app.integrations.resilience import ResilientProvider
 from app.services.cache import MemoryCache
 from app.services.rate_limit import SlidingWindowRateLimiter
-from app.services.tracing import Trace, estimate_cost, parse_pricing
+from app.services.pricing import calculate_cost, parse_pricing
+from app.services.tracing import Trace
 from tests.helpers import ScriptedProvider
 
 MESSAGES = [ChatMessage(role="user", content="hi")]
@@ -158,9 +159,9 @@ def test_rate_limiter_blocks_after_the_limit_and_recovers_after_the_window():
 def test_cost_is_estimated_only_for_models_with_prices():
     pricing = parse_pricing('{"m": {"input_per_million": 2.0, "output_per_million": 4.0}}')
 
-    assert estimate_cost(pricing, "m", 500_000, 250_000) == pytest.approx(2.0)
-    assert estimate_cost(pricing, "unknown", 10, 10) is None
-    assert estimate_cost(pricing, "m", None, 10) is None
+    assert calculate_cost(pricing, "any", "m", 500_000, 250_000).total == pytest.approx(2.0)
+    assert calculate_cost(pricing, "any", "unknown", 10, 10) is None
+    assert calculate_cost(pricing, "any", "m", None, 10) is None
 
 
 def test_invalid_pricing_json_turns_cost_tracking_off_instead_of_failing():

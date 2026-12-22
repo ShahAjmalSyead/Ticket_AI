@@ -57,7 +57,7 @@ The frontend is plain HTML, CSS and JavaScript modules. There is no framework an
 
 ## Database architecture
 
-PostgreSQL stores everything: tickets, reply drafts, documents and their search vectors, AI provider settings, traces and evaluation runs. There are nine tables, described in [Database documentation](08-database-documentation.md).
+PostgreSQL stores everything: tickets, reply drafts, documents and their search vectors, AI provider settings, model prices, traces and evaluation runs. There are ten tables, described in [Database documentation](08-database-documentation.md).
 
 Search vectors are stored as JSON and compared in Python, so no vector database or PostgreSQL extension is needed.
 

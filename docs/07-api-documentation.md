@@ -98,6 +98,10 @@ Validation errors have a list. The rejected value is left out on purpose, becaus
 | POST | [`/api/llm/configurations/{config_id}/fallback`](#post-apillmconfigurationsconfig_idfallback) | Use as backup |
 | DELETE | [`/api/llm/fallback`](#delete-apillmfallback) | Stop using a backup |
 | GET | [`/api/llm/active`](#get-apillmactive) | Get the model in use |
+| GET | [`/api/llm/pricing`](#get-apillmpricing) | List model prices |
+| PUT | [`/api/llm/pricing`](#put-apillmpricing) | Add or change a price |
+| DELETE | [`/api/llm/pricing/{price_id}`](#delete-apillmpricingprice_id) | Remove a price |
+| GET | [`/api/llm/pricing/predict`](#get-apillmpricingpredict) | Predict a cost |
 | GET | [`/api/llm/traces`](#get-apillmtraces) | List traces |
 | GET | [`/api/llm/traces/{trace_id}`](#get-apillmtracestrace_id) | Get one trace |
 | GET | [`/api/llm/metrics`](#get-apillmmetrics) | Usage totals |
@@ -209,8 +213,8 @@ Example after an analysis:
   "suggested_response": "I am sorry about the double charge. We are checking both charges on your order. If both are posted, we will refund the duplicate to your original payment method.",
   "escalated_at": null,
   "escalation_reason": null,
-  "created_at": "2026-12-22T10:27:53.333017",
-  "updated_at": "2026-12-22T10:27:55.188372"
+  "created_at": "2026-12-22T13:00:33.162560",
+  "updated_at": "2026-12-22T13:00:35.082952"
 }
 ```
 
@@ -276,7 +280,7 @@ The body is optional and limits which documents are searched:
     "cache_hit": false,
     "candidates": 4,
     "sources_shown_to_model": 4,
-    "index_version": "6-6-16-1797917273301062",
+    "index_version": "6-6-16-1797926433127025",
     "filters": {
       "category": "Billing",
       "document_type": null
@@ -285,7 +289,7 @@ The body is optional and limits which documents are searched:
   "prompt_version": "grounded_support@v1",
   "provider": "demo-ai",
   "model": "demo-model",
-  "trace_id": 2,
+  "trace_id": 4,
   "requires_agent_approval": true,
   "reply_id": 1
 }
@@ -358,8 +362,8 @@ Lists every draft of the ticket, newest first. **Errors:** `404`.
   "final_response": "Please check your card details, then contact your bank.",
   "reviewed_by": "Mina",
   "review_note": null,
-  "created_at": "2026-12-22T10:27:56.032228",
-  "reviewed_at": "2026-12-22T10:28:16.548626"
+  "created_at": "2026-12-22T13:00:35.942402",
+  "reviewed_at": "2026-12-22T13:00:55.133614"
 }
 ```
 
@@ -429,7 +433,7 @@ curl.exe -X POST http://127.0.0.1:8000/api/knowledge/documents -F "file=@knowled
   "document_type": "Troubleshooting",
   "category": "Billing",
   "chunk_count": 3,
-  "created_at": "2026-12-22T10:27:53.301062"
+  "created_at": "2026-12-22T13:00:33.127025"
 }
 ```
 
@@ -565,8 +569,8 @@ Adds a provider and, optionally, its first model.
       "key_source": "provider",
       "is_active": false,
       "is_fallback": false,
-      "created_at": "2026-12-22T10:27:53.420647",
-      "updated_at": "2026-12-22T10:27:53.420657"
+      "created_at": "2026-12-22T13:00:33.272792",
+      "updated_at": "2026-12-22T13:00:33.272797"
     }
   ]
 }
@@ -617,7 +621,7 @@ Saves a model. It is not used until it is [activated](#post-apillmconfigurations
 
 ### POST /api/llm/configurations/test
 
-Sends one short message and saves nothing. **Rate limited.** Use one of these:
+Sends one short message. It saves no settings, only a [trace](#get-apillmtraces) with the tokens and cost. **Rate limited.** Use one of these:
 
 - `config_id` to test a saved model. `model`, `api_key` and `base_url` can be added to try a change.
 - `provider`, `model` and `api_key` to test before saving.
@@ -641,7 +645,7 @@ Sends one short message and saves nothing. **Rate limited.** Use one of these:
 {
   "ok": false,
   "message": "Demo AI rejected the API key. Check it under AI providers.",
-  "latency_ms": 355
+  "latency_ms": 354
 }
 ```
 
@@ -701,12 +705,104 @@ Stops using a saved backup. **Response `204`**, also when there was none.
   "key_source": "provider",
   "is_active": true,
   "is_fallback": false,
-  "created_at": "2026-12-22T10:27:53.420647",
-  "updated_at": "2026-12-22T10:27:54.196469"
+  "created_at": "2026-12-22T13:00:33.272792",
+  "updated_at": "2026-12-22T13:00:34.209028"
 }
 ```
 
 `key_source` tells where the key comes from: `model` (its own), `provider` (shared) or `none`.
+
+## Model prices
+
+All prices are in USD per 1 million tokens. [Section 6.11](06-functional-documentation.md#611-cost-tracking) explains how costs are calculated.
+
+### GET /api/llm/pricing
+
+Lists every saved price. **Response `200`**, shortened to one entry:
+
+```json
+[
+  {
+    "id": 9,
+    "provider": "anthropic",
+    "model": "claude-opus-5-5",
+    "input_per_million": 4.0,
+    "output_per_million": 20.0,
+    "currency": "USD",
+    "updated_at": "2026-12-22T00:00:00"
+  },
+  "..."
+]
+```
+
+Prices from `LLM_PRICING_JSON` follow at the end. For these, `id`, `provider` and `updated_at` are `null`.
+
+### PUT /api/llm/pricing
+
+Adds the price of a model, or replaces the saved one. Costs that are already recorded do not change.
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `provider` | string | Yes | The `slug` of a [provider](#get-apillmproviders), for example `openai` |
+| `model` | string | Yes | The exact model ID, up to 100 characters |
+| `input_per_million` | number | Yes | 0 to 100,000 |
+| `output_per_million` | number | Yes | 0 to 100,000 |
+| `currency` | string | No | Only `USD` |
+
+```json
+{ "provider": "demo-ai", "model": "demo-model", "input_per_million": 0.5, "output_per_million": 1.5 }
+```
+
+**Response `200`:**
+
+```json
+{
+  "id": 10,
+  "provider": "demo-ai",
+  "model": "demo-model",
+  "input_per_million": 0.5,
+  "output_per_million": 1.5,
+  "currency": "USD",
+  "updated_at": "2026-12-22T13:00:34.190562"
+}
+```
+
+**Errors:** `422` for invalid values or an unknown provider.
+
+### DELETE /api/llm/pricing/{price_id}
+
+Removes a price. New requests to this model then have no cost. **Response `204`**, without a body. **Errors:** `404`.
+
+### GET /api/llm/pricing/predict
+
+Calculates what future requests would cost. It sends nothing to an AI.
+
+| Query parameter | Type | Default | Description |
+|---|---|---|---|
+| `input_tokens` | integer | Required | Input tokens of one request |
+| `output_tokens` | integer | Required | Output tokens of one request |
+| `requests` | integer | 1 | Number of requests |
+| `provider`, `model` | string | The model in use | Give both, or neither |
+
+**Response `200`** for `?input_tokens=1500&output_tokens=300&requests=1000`. The costs are for all requests together, and `null` when the model has no price:
+
+```json
+{
+  "provider": "demo-ai",
+  "model": "demo-model",
+  "requests": 1000,
+  "input_tokens": 1500,
+  "output_tokens": 300,
+  "input_per_million": 0.5,
+  "output_per_million": 1.5,
+  "input_cost": 0.75,
+  "output_cost": 0.45,
+  "total_cost": 1.2,
+  "currency": "USD"
+}
+```
+
+**Errors:** `422`.
 
 ## Traces, metrics and prompts
 
@@ -717,7 +813,7 @@ Lists recorded AI requests, newest first.
 | Query parameter | Type | Default | Description |
 |---|---|---|---|
 | `ticket_id` | integer | - | Only this ticket |
-| `operation` | string | - | `analyze`, `assist` or `evaluation` |
+| `operation` | string | - | `analyze`, `assist`, `evaluation` or `connection_test` |
 | `status` | string | - | `ok`, `answered`, `needs_review`, `insufficient_evidence`, `invalid_output` or `error` |
 | `prompt_version` | string | - | For example `grounded_support@v1` |
 | `limit` | integer | 50 | 1 to 200 |
@@ -728,20 +824,23 @@ Lists recorded AI requests, newest first.
 ```json
 [
   {
-    "id": 4,
+    "id": 6,
     "operation": "assist",
     "ticket_id": 3,
     "status": "insufficient_evidence",
     "provider": "demo-ai",
     "model": "demo-model",
     "prompt_version": "grounded_support@v1",
-    "latency_ms": 378.68,
+    "latency_ms": 380.61,
     "input_tokens": 294,
     "output_tokens": 160,
-    "estimated_cost": null,
+    "usage_estimated": false,
+    "input_cost": 0.000147,
+    "output_cost": 0.00024,
+    "estimated_cost": 0.000387,
     "error_type": null,
     "error_message": null,
-    "created_at": "2026-12-22T10:27:56.457550"
+    "created_at": "2026-12-22T13:00:36.389208"
   }
 ]
 ```
@@ -752,20 +851,23 @@ One request with its scores and steps. **Errors:** `404`. **Response `200`:**
 
 ```json
 {
-  "id": 2,
+  "id": 4,
   "operation": "assist",
   "ticket_id": 2,
   "status": "answered",
   "provider": "demo-ai",
   "model": "demo-model",
   "prompt_version": "grounded_support@v1",
-  "latency_ms": 363.53,
+  "latency_ms": 363.06,
   "input_tokens": 982,
   "output_tokens": 160,
-  "estimated_cost": null,
+  "usage_estimated": false,
+  "input_cost": 0.000491,
+  "output_cost": 0.00024,
+  "estimated_cost": 0.000731,
   "error_type": null,
   "error_message": null,
-  "created_at": "2026-12-22T10:27:55.607736",
+  "created_at": "2026-12-22T13:00:35.514053",
   "scores": {
     "relevance": 0.2,
     "faithfulness": 0.7857
@@ -773,14 +875,14 @@ One request with its scores and steps. **Errors:** `404`. **Response `200`:**
   "spans": [
     {
       "name": "retrieval",
-      "started_ms": 0.02,
-      "latency_ms": 8.78,
+      "started_ms": 0.01,
+      "latency_ms": 5.28,
       "query_fingerprint": "abb46db8f4b08d34",
       "rewritten_query_terms": 6,
       "cache_hit": false,
       "chunks_searched": 9,
       "candidates": 4,
-      "index_version": "6-6-16-1797917273301062",
+      "index_version": "6-6-16-1797926433127025",
       "filters": {
         "category": "Billing",
         "document_type": null
@@ -788,8 +890,8 @@ One request with its scores and steps. **Errors:** `404`. **Response `200`:**
     },
     {
       "name": "rerank",
-      "started_ms": 8.8,
-      "latency_ms": 0.27,
+      "started_ms": 5.29,
+      "latency_ms": 0.19,
       "reranked": 9,
       "passages": [
         {
@@ -808,13 +910,18 @@ One request with its scores and steps. **Errors:** `404`. **Response `200`:**
     },
     {
       "name": "generation",
-      "started_ms": 9.14,
-      "latency_ms": 353.34,
+      "started_ms": 5.54,
+      "latency_ms": 356.76,
       "provider": "demo-ai",
       "model": "demo-model",
       "input_tokens": 982,
       "output_tokens": 160,
-      "estimated_cost": null
+      "usage": "reported",
+      "input_cost": 0.000491,
+      "output_cost": 0.00024,
+      "estimated_cost": 0.000731,
+      "input_per_million": 0.5,
+      "output_per_million": 1.5
     }
   ]
 }
@@ -826,40 +933,75 @@ Totals over all recorded requests. **Response `200`:**
 
 ```json
 {
-  "requests": 4,
-  "ai_calls": 5,
-  "errors": 0,
-  "error_rate": 0.0,
-  "average_latency_ms": 460.22,
-  "p95_latency_ms": 736.38,
-  "input_tokens": 2682,
-  "output_tokens": 626,
-  "estimated_cost": null,
-  "requests_with_cost_data": 0,
+  "requests": 6,
+  "ai_calls": 7,
+  "errors": 1,
+  "error_rate": 0.1667,
+  "average_latency_ms": 453.69,
+  "p95_latency_ms": 759.73,
+  "input_tokens": 2687,
+  "output_tokens": 630,
+  "input_cost": 0.001341,
+  "output_cost": 0.000939,
+  "estimated_cost": 0.00228,
+  "calls_without_price": 1,
+  "calls_with_estimated_tokens": 0,
+  "currency": "USD",
+  "requests_with_cost_data": 4,
   "retrieval_cache_hit_rate": 0.0,
   "by_status": {
-    "ok": 1,
+    "ok": 2,
+    "error": 1,
     "answered": 2,
     "insufficient_evidence": 1
   },
   "by_prompt_version": {
+    "none": 2,
     "ticket_analysis@v1": 1,
     "grounded_support@v1": 3
   },
+  "by_provider": {
+    "demo-ai": {
+      "provider": "demo-ai",
+      "requests": 6,
+      "errors": 1,
+      "average_latency_ms": 453.69,
+      "input_tokens": 2687,
+      "output_tokens": 630,
+      "input_cost": 0.001341,
+      "output_cost": 0.000939,
+      "estimated_cost": 0.00228,
+      "calls_without_price": 1,
+      "calls_with_estimated_tokens": 0
+    }
+  },
   "by_model": {
     "demo-ai/demo-model": {
-      "requests": 4,
-      "errors": 0,
-      "average_latency_ms": 460.22,
-      "input_tokens": 2682,
-      "output_tokens": 626,
-      "estimated_cost": null
+      "provider": "demo-ai",
+      "model": "demo-model",
+      "requests": 6,
+      "errors": 1,
+      "average_latency_ms": 453.69,
+      "input_tokens": 2687,
+      "output_tokens": 630,
+      "input_cost": 0.001341,
+      "output_cost": 0.000939,
+      "estimated_cost": 0.00228,
+      "calls_without_price": 1,
+      "calls_with_estimated_tokens": 0
     }
   }
 }
 ```
 
-`ai_calls` also counts tool rounds, retries and the backup. `estimated_cost` is `null` when no prices are configured.
+`ai_calls` also counts tool rounds, retries and the backup. The groups `by_provider` and `by_model` count each AI call for the model that answered it.
+
+| Field | Meaning |
+|---|---|
+| `input_cost`, `output_cost` | Cost of the input and output tokens in USD |
+| `estimated_cost` | Both together. `null` when no call had a price |
+| `calls_without_price` | AI calls that are missing from the costs, because their model had no price |
+| `calls_with_estimated_tokens` | AI calls whose tokens the provider did not report |
 
 ### GET /api/llm/prompts
 
@@ -899,7 +1041,7 @@ Runs all test questions and stores the result. **Rate limited.** No request body
 {
   "run_id": 1,
   "dataset": "rag_eval_v2",
-  "created_at": "2026-12-22T10:28:23.411171",
+  "created_at": "2026-12-22T13:01:01.307190",
   "summary": {
     "cases": 15,
     "failed": 0,
@@ -932,7 +1074,7 @@ Runs all test questions and stores the result. **Rate limited.** No request body
   "results": [
     {
       "id": "payment-declined",
-      "trace_id": 5,
+      "trace_id": 7,
       "kind": "answerable",
       "question": "My card payment fails with card declined. What should I do?",
       "expected_outcome": "answer",

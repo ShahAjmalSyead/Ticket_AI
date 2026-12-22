@@ -16,7 +16,7 @@ Built with Python, FastAPI, PostgreSQL and plain HTML, CSS and JavaScript. Works
 - **Agent review:** edit and approve, or reject, every draft
 - **Knowledge base:** upload PDF, TXT and Markdown files, and search them
 - **AI providers:** save models with encrypted keys, test them, switch between them, and set a backup
-- **Quality and cost:** evaluation, step-by-step traces, and usage metrics
+- **Quality and cost:** evaluation, step-by-step traces, usage metrics, and the cost of every AI call
 - **Reliability:** timeouts, retries, backup model, caching and rate limits
 
 ## Quick start
@@ -82,4 +82,4 @@ Open http://127.0.0.1:8000 for the application, or http://127.0.0.1:8000/docs fo
 pytest
 ```
 
-The 343 tests need no database and no API key, and make no paid AI calls.
+The 375 tests need no database and no API key, and make no paid AI calls.

@@ -21,6 +21,7 @@ from app.schemas.llm_config import (
     LLMProviderUpdate,
 )
 from app.services.support_tools import LOOKUP_TICKET
+from app.services.tracing import Trace
 
 SLUG_LENGTH = 30
 KEY_AGAIN = "Enter the API key again when you change the provider or base URL"
@@ -199,14 +200,19 @@ class LLMConfigService:
         own_key = self._decrypt(config.encrypted_api_key)
         return self._build(provider, config.model, config.base_url, own_key, timeout_seconds)
 
-    def test_connection(self, data: ConnectionTestRequest, timeout_seconds: float) -> dict:
-        """Send one short message, with a tool attached because ticket analysis needs tools."""
+    def test_connection(self, data: ConnectionTestRequest, timeout_seconds: float, trace: Trace | None = None) -> dict:
+        """Send one short message, with a tool attached because ticket analysis needs tools.
+
+        Give a trace to record its tokens and cost.
+        """
+        trace = trace or Trace("connection_test")
         client = self._build(*self._to_test(data), timeout_seconds)
         started = time.perf_counter()
         try:
-            client.chat([ChatMessage(role="user", content="Reply with the word OK.")], [LOOKUP_TICKET])
+            trace.chat(client, [ChatMessage(role="user", content="Reply with the word OK.")], [LOOKUP_TICKET])
             ok, message = True, f"Connected. {client.label} answered with '{client.model}'."
         except AIProviderError as exc:
+            trace.fail(exc)
             ok, message = False, str(exc)
         return {"ok": ok, "message": message, "latency_ms": round((time.perf_counter() - started) * 1000)}
 

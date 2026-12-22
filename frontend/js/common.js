@@ -5,6 +5,7 @@ export const DOCUMENTS_API = "/api/knowledge/documents";
 export const SEARCH_API = "/api/knowledge/search";
 export const CONFIGS_API = "/api/llm/configurations";
 export const PROVIDERS_API = "/api/llm/providers";
+export const PRICING_API = "/api/llm/pricing";
 export const METRICS_API = "/api/llm/metrics";
 export const TRACES_API = "/api/llm/traces";
 export const PROMPTS_API = "/api/llm/prompts";
@@ -134,8 +135,19 @@ export function percent(value) {
 export const count = (value) => value.toLocaleString();
 export const seconds = (ms) => ms === null ? null : `${(ms / 1000).toFixed(2)} s`;
 
-// Prices come from LLM_PRICING_JSON. Without them the cost is unknown, not zero.
-export const cost = (value) => value === null ? "Unknown" : `$${value.toFixed(value && value < 0.01 ? 6 : 4)}`;
+export const NO_PRICE = "Pricing unavailable";
+
+// Costs are often far below one cent, so small amounts get more digits. Without a price there is no amount.
+export function cost(value) {
+  if (value === null || value === undefined) return NO_PRICE;
+  return `$${value.toFixed(value >= 1 ? 4 : value === 0 || value >= 0.000001 ? 6 : 10)}`;
+}
+
+// The price of a model from the list the API returns. One without a provider fits any provider.
+export const findPrice = (prices, provider, model) =>
+  prices.find(p => p.provider === provider && p.model === model) || prices.find(p => !p.provider && p.model === model);
+
+export const priceText = (p) => `$${p.input_per_million} in / $${p.output_per_million} out per 1M tokens`;
 
 export function traceLink(id) {
   return `<a href="traces.html?id=${Number(id)}">Trace #${Number(id)}</a>`;

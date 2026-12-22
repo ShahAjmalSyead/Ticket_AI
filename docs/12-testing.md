@@ -7,7 +7,7 @@ There are two kinds of checks: **automated tests** show that the code works, and
 ## Automated tests
 
 - **Framework:** pytest, with FastAPI's test client.
-- **Size:** 343 tests in 26 files. All pass.
+- **Size:** 375 tests in 27 files. All pass.
 - **No setup needed:** tests use an in-memory SQLite database, fake AI providers and `fakeredis`. They never touch your database and make no paid AI calls.
 
 ### Run the tests
@@ -31,6 +31,7 @@ There are two kinds of checks: **automated tests** show that the code works, and
 | Unit | AI conversation and tools | `test_llm_service.py`, `test_support_tools.py` |
 | Integration | Grounded replies with the real search | `test_grounded_assist.py` |
 | Integration | Retries, backup, cache, limits, Redis | `test_resilience_cache_and_limits.py`, `test_reliability.py` |
+| Integration | Prices and costs with OpenAI, Gemini and Groq | `test_cost_tracking.py` |
 | Integration | Traces and evaluation | `test_tracing.py`, `test_evaluation.py` |
 | API | Tickets, analysis and errors | `test_tickets.py`, `test_analysis.py`, `test_errors.py` |
 | API | Documents and search | `test_knowledge_api.py`, `test_phase2_api.py`, `test_phase2_audit.py` |

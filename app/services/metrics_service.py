@@ -1,6 +1,7 @@
 from collections import Counter, defaultdict
 
 from app.models.trace import LLMTrace
+from app.services.pricing import add
 
 
 def _percentile(sorted_values: list[float], fraction: float) -> float | None:
@@ -21,8 +22,73 @@ def _ai_calls(trace: LLMTrace) -> int:
     return calls
 
 
+def _has_tokens(value) -> bool:
+    return value("input_tokens") is not None or value("output_tokens") is not None
+
+
+def _usage(trace: LLMTrace) -> list[dict]:
+    """The tokens and stored cost of every answered call, each with the model that answered it."""
+    calls = [s for s in trace.spans or [] if s.get("name") == "generation" and _has_tokens(s.get)]
+    if not calls and _has_tokens(lambda name: getattr(trace, name)):  # no details for each call
+        calls = [
+            {
+                "input_tokens": trace.input_tokens,
+                "output_tokens": trace.output_tokens,
+                "input_cost": trace.input_cost,
+                "output_cost": trace.output_cost,
+                "estimated_cost": trace.estimated_cost,
+            }
+        ]
+    return [{"provider": trace.provider, "model": trace.model, **call} for call in calls]
+
+
+def _sum_usage(calls: list[dict]) -> dict:
+    """Tokens and costs. A call without a price is counted in calls_without_price, never as free."""
+
+    def total(name: str) -> float | None:
+        known = [call[name] for call in calls if call.get(name) is not None]
+        return add(*known) if known else None
+
+    return {
+        "input_tokens": sum(call.get("input_tokens") or 0 for call in calls),
+        "output_tokens": sum(call.get("output_tokens") or 0 for call in calls),
+        "input_cost": total("input_cost"),
+        "output_cost": total("output_cost"),
+        "estimated_cost": total("estimated_cost"),
+        "calls_without_price": sum(call.get("estimated_cost") is None for call in calls),
+        "calls_with_estimated_tokens": sum(call.get("usage") == "estimated" for call in calls),
+    }
+
+
+def _group(traces: list[LLMTrace], key) -> dict[tuple, dict]:
+    """Requests, errors, time, tokens and costs per group. `key` picks the group from (provider, model).
+
+    A request that used two models counts for both, but each call's tokens and cost only for its own.
+    """
+    requests: dict[tuple, list[LLMTrace]] = defaultdict(list)
+    calls: dict[tuple, list[dict]] = defaultdict(list)
+    for trace in traces:
+        final = key(trace.provider, trace.model)
+        groups = {final: None}
+        for call in _usage(trace):
+            group = key(call["provider"], call["model"])
+            calls[group].append(call)
+            groups[group] = None
+        for group in groups:
+            requests[group].append(trace)
+    return {
+        group: {
+            "requests": len(used),
+            "errors": sum(t.status == "error" and key(t.provider, t.model) == group for t in used),
+            "average_latency_ms": round(sum(t.latency_ms for t in used) / len(used), 2),
+            **_sum_usage(calls[group]),
+        }
+        for group, used in requests.items()
+    }
+
+
 def summarize_traces(traces: list[LLMTrace]) -> dict:
-    """Totals and averages over recorded AI requests. Costs are only summed where pricing is configured."""
+    """Totals and averages over recorded AI requests. Costs are the stored ones, not recalculated."""
     latencies = sorted(t.latency_ms for t in traces)
     errors = [t for t in traces if t.status == "error"]
     costed = [t for t in traces if t.estimated_cost is not None]
@@ -33,22 +99,8 @@ def summarize_traces(traces: list[LLMTrace]) -> dict:
             if span.get("name") == "retrieval" and "cache_hit" in span:
                 retrievals.append(bool(span["cache_hit"]))
 
-    by_model: dict[str, dict] = defaultdict(
-        lambda: {"requests": 0, "errors": 0, "average_latency_ms": 0.0, "input_tokens": 0, "output_tokens": 0, "estimated_cost": None}
-    )
-    for trace in traces:
-        key = f"{trace.provider or 'unknown'}/{trace.model or 'unknown'}"
-        entry = by_model[key]
-        entry["requests"] += 1
-        entry["errors"] += int(trace.status == "error")
-        entry["average_latency_ms"] += trace.latency_ms  # the sum for now, divided below
-        entry["input_tokens"] += trace.input_tokens or 0
-        entry["output_tokens"] += trace.output_tokens or 0
-        if trace.estimated_cost is not None:
-            entry["estimated_cost"] = round((entry["estimated_cost"] or 0.0) + trace.estimated_cost, 8)
-
-    for entry in by_model.values():
-        entry["average_latency_ms"] = round(entry["average_latency_ms"] / entry["requests"], 2)
+    by_model = _group(traces, lambda provider, model: (provider or "unknown", model or "unknown"))
+    by_provider = _group(traces, lambda provider, _: (provider or "unknown",))
 
     return {
         "requests": len(traces),
@@ -57,12 +109,15 @@ def summarize_traces(traces: list[LLMTrace]) -> dict:
         "error_rate": round(len(errors) / len(traces), 4) if traces else 0.0,
         "average_latency_ms": round(sum(latencies) / len(latencies), 2) if latencies else None,
         "p95_latency_ms": _percentile(latencies, 0.95),
-        "input_tokens": sum(t.input_tokens or 0 for t in traces),
-        "output_tokens": sum(t.output_tokens or 0 for t in traces),
-        "estimated_cost": round(sum(t.estimated_cost for t in costed), 8) if costed else None,
+        **_sum_usage([call for trace in traces for call in _usage(trace)]),
+        "currency": "USD",
         "requests_with_cost_data": len(costed),
         "retrieval_cache_hit_rate": round(sum(retrievals) / len(retrievals), 4) if retrievals else None,
         "by_status": dict(Counter(t.status for t in traces)),
         "by_prompt_version": dict(Counter(t.prompt_version or "none" for t in traces)),
-        "by_model": dict(by_model),
+        "by_provider": {name: {"provider": name, **entry} for (name,), entry in by_provider.items()},
+        "by_model": {
+            f"{provider}/{model}": {"provider": provider, "model": model, **entry}
+            for (provider, model), entry in by_model.items()
+        },
     }

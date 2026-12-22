@@ -70,11 +70,19 @@ erDiagram
         boolean is_active
         boolean is_fallback
     }
+    model_prices {
+        int id PK
+        varchar provider
+        varchar model
+        float input_per_million
+        float output_per_million
+    }
     llm_traces {
         int id PK
         varchar operation
         int ticket_id
         varchar status
+        float estimated_cost
         json spans
     }
     evaluation_runs {
@@ -87,7 +95,7 @@ erDiagram
 
 The diagram shows the main columns. All columns are listed below.
 
-`llm_traces.ticket_id` is a plain number without a foreign key, so a trace outlives its ticket. `evaluation_runs` is not linked to other tables; its results hold trace IDs inside JSON.
+`llm_traces.ticket_id` is a plain number without a foreign key, so a trace outlives its ticket. `model_prices` is not linked either: traces keep their own copy of the price. `evaluation_runs` is not linked to other tables; its results hold trace IDs inside JSON.
 
 ## Relationships
 
@@ -196,23 +204,39 @@ One row per saved model.
 | `is_fallback` | BOOLEAN | No | The backup. The application keeps this to one row |
 | `created_at`, `updated_at` | TIMESTAMPTZ | No | |
 
+### `model_prices`
+
+The current price of each model. The pair of `provider` and `model` is unique.
+
+| Column | Type | Optional | Description |
+|---|---|---|---|
+| `id` | INTEGER | No | Primary key |
+| `provider` | VARCHAR(30) | No | The provider's `slug` |
+| `model` | VARCHAR(100) | No | The exact model ID |
+| `input_per_million` | FLOAT | No | Price of 1 million input tokens |
+| `output_per_million` | FLOAT | No | Price of 1 million output tokens |
+| `currency` | VARCHAR(3) | No | Always `USD` |
+| `updated_at` | TIMESTAMPTZ | No | When the price was last entered |
+
 ### `llm_traces`
 
 | Column | Type | Optional | Description |
 |---|---|---|---|
 | `id` | INTEGER | No | Primary key |
-| `operation` | VARCHAR(50) | No | `analyze`, `assist` or `evaluation`, indexed |
+| `operation` | VARCHAR(50) | No | `analyze`, `assist`, `evaluation` or `connection_test`, indexed |
 | `ticket_id` | INTEGER | Yes | No foreign key |
 | `status` | VARCHAR(30) | No | `ok`, `answered`, `needs_review`, `insufficient_evidence`, `invalid_output` or `error` |
 | `provider`, `model` | VARCHAR(30), VARCHAR(100) | Yes | What answered, or failed last |
 | `prompt_version` | VARCHAR(50) | Yes | For example `grounded_support@v1` |
 | `latency_ms` | FLOAT | No | Total time |
-| `input_tokens`, `output_tokens` | INTEGER | Yes | As reported by the provider |
-| `estimated_cost` | FLOAT | Yes | Only when prices are configured |
+| `input_tokens`, `output_tokens` | INTEGER | Yes | Reported by the provider, or estimated |
+| `usage_estimated` | BOOLEAN | Yes | True when tokens were estimated |
+| `input_cost`, `output_cost` | FLOAT | Yes | In USD, at the price of that moment. Empty without a price |
+| `estimated_cost` | FLOAT | Yes | Input and output cost together |
 | `error_type` | VARCHAR(100) | Yes | |
 | `error_message` | TEXT | Yes | Only messages written by this application |
 | `scores` | JSON | Yes | Quality scores |
-| `spans` | JSON | No | The steps, in order |
+| `spans` | JSON | No | The steps, in order. Each AI call holds its model, tokens, prices and costs |
 | `created_at` | TIMESTAMPTZ | No | |
 
 ### `evaluation_runs`
@@ -240,6 +264,7 @@ flowchart LR
     GR -->|"escalation"| TK
     CF[("llm_providers<br/>llm_provider_configs")] -->|"model and key"| AN
     CF --> GR
+    MP[("model_prices")] -->|"price"| TR
     AN --> TR[("llm_traces")]
     GR --> TR
     EV["Evaluation"] --> ER[("evaluation_runs")]
@@ -251,8 +276,10 @@ flowchart LR
 `init_database` runs at every start:
 
 1. It creates missing tables.
-2. It adds columns that older versions lack: `base_url` and `is_fallback` on saved models, `error_message` and `scores` on traces, and the two escalation columns on tickets.
+2. It adds columns that older versions lack: `base_url` and `is_fallback` on saved models, `error_message`, `scores`, `usage_estimated`, `input_cost` and `output_cost` on traces, and the two escalation columns on tickets.
 3. It adds built-in providers that are missing. A provider that a user added at Groq's address becomes the built-in Groq, with its key and models.
+
+When `model_prices` is created, the prices from `app/core/starter_prices.json` are copied into it. This happens once, so later changes are not overwritten.
 
 Existing rows are kept. There is no version table and no way to go back automatically, so [make a backup](13-deployment.md#database) before an upgrade.
 
