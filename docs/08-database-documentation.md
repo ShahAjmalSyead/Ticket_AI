@@ -1,0 +1,259 @@
+# 8. Database Documentation
+
+Previous: [API documentation](07-api-documentation.md) | [Documentation home](README.md) | Next: [Configuration](09-configuration.md)
+
+## Technology
+
+- **PostgreSQL**, reached through SQLAlchemy and the `psycopg` driver. The address is `DATABASE_URL`.
+- Tables are defined in `app/models/` and created at startup by `app/core/migrations.py`.
+- The automated tests use SQLite in memory instead.
+
+## ER diagram
+
+```mermaid
+erDiagram
+    tickets ||--o{ reply_drafts : "has"
+    knowledge_documents ||--o{ knowledge_chunks : "is split into"
+    knowledge_chunks ||--o| knowledge_embeddings : "has"
+    llm_providers ||--o{ llm_provider_configs : "offers"
+
+    tickets {
+        int id PK
+        varchar customer_name
+        varchar customer_email
+        varchar subject
+        text description
+        enum status
+        varchar category
+        varchar priority
+        timestamptz escalated_at
+    }
+    reply_drafts {
+        int id PK
+        int ticket_id FK
+        varchar status
+        json draft
+        text final_response
+        varchar reviewed_by
+    }
+    knowledge_documents {
+        int id PK
+        varchar title
+        varchar filename
+        varchar document_type
+        varchar category
+        int chunk_count
+    }
+    knowledge_chunks {
+        int id PK
+        int document_id FK
+        int chunk_index
+        text content
+    }
+    knowledge_embeddings {
+        int chunk_id PK, FK
+        varchar model
+        json vector
+    }
+    llm_providers {
+        int id PK
+        varchar slug UK
+        varchar name UK
+        varchar api_format
+        text encrypted_api_key
+    }
+    llm_provider_configs {
+        int id PK
+        varchar name UK
+        varchar provider FK
+        varchar model
+        boolean is_active
+        boolean is_fallback
+    }
+    llm_traces {
+        int id PK
+        varchar operation
+        int ticket_id
+        varchar status
+        json spans
+    }
+    evaluation_runs {
+        int id PK
+        varchar dataset
+        json summary
+        json results
+    }
+```
+
+The diagram shows the main columns. All columns are listed below.
+
+`llm_traces.ticket_id` is a plain number without a foreign key, so a trace outlives its ticket. `evaluation_runs` is not linked to other tables; its results hold trace IDs inside JSON.
+
+## Relationships
+
+| From | To | Type | When the parent is deleted |
+|---|---|---|---|
+| `reply_drafts.ticket_id` | `tickets.id` | Many to one | Drafts are deleted |
+| `knowledge_chunks.document_id` | `knowledge_documents.id` | Many to one | Passages are deleted |
+| `knowledge_embeddings.chunk_id` | `knowledge_chunks.id` | One to one | The vector is deleted |
+| `llm_provider_configs.provider` | `llm_providers.slug` | Many to one | Refused while models exist |
+
+## Tables
+
+"Optional" means the column may be empty (`NULL`). All `id` columns are integers that count up. Times are stored with a time zone.
+
+### `tickets`
+
+| Column | Type | Optional | Description |
+|---|---|---|---|
+| `id` | INTEGER | No | Primary key |
+| `customer_name` | VARCHAR(100) | No | |
+| `customer_email` | VARCHAR(255) | No | |
+| `subject` | VARCHAR(200) | No | |
+| `description` | TEXT | No | |
+| `status` | ENUM `ticketstatus` | No | Stored as `OPEN`, `IN_PROGRESS`, `RESOLVED`, `CLOSED`. The API shows `Open`, `In Progress`, `Resolved`, `Closed` |
+| `category` | VARCHAR(20) | Yes | From the AI analysis |
+| `priority` | VARCHAR(20) | Yes | From the AI analysis |
+| `sentiment` | VARCHAR(20) | Yes | From the AI analysis |
+| `summary` | TEXT | Yes | From the AI analysis |
+| `requires_escalation` | BOOLEAN | Yes | From the AI analysis |
+| `suggested_response` | TEXT | Yes | First draft from the analysis, not checked |
+| `escalated_at` | TIMESTAMPTZ | Yes | Set while the ticket waits for a person |
+| `escalation_reason` | VARCHAR(500) | Yes | |
+| `created_at`, `updated_at` | TIMESTAMPTZ | No | |
+
+### `reply_drafts`
+
+| Column | Type | Optional | Description |
+|---|---|---|---|
+| `id` | INTEGER | No | Primary key |
+| `ticket_id` | INTEGER | No | Foreign key to `tickets`, indexed |
+| `status` | VARCHAR(20) | No | `pending`, `approved`, `rejected` or `superseded` |
+| `draft` | JSON | No | The complete AI result. A review never changes it |
+| `final_response` | TEXT | Yes | The approved text |
+| `reviewed_by` | VARCHAR(100) | Yes | Name typed by the agent |
+| `review_note` | TEXT | Yes | Note from a rejection |
+| `created_at` | TIMESTAMPTZ | No | |
+| `reviewed_at` | TIMESTAMPTZ | Yes | |
+
+### `knowledge_documents`
+
+| Column | Type | Optional | Description |
+|---|---|---|---|
+| `id` | INTEGER | No | Primary key |
+| `title` | VARCHAR(200) | No | |
+| `filename` | VARCHAR(255) | No | The original file is not stored, only its name and text |
+| `document_type` | VARCHAR(30) | No | |
+| `category` | VARCHAR(20) | No | |
+| `chunk_count` | INTEGER | No | Number of passages |
+| `created_at` | TIMESTAMPTZ | No | |
+
+### `knowledge_chunks`
+
+| Column | Type | Optional | Description |
+|---|---|---|---|
+| `id` | INTEGER | No | Primary key |
+| `document_id` | INTEGER | No | Foreign key to `knowledge_documents`, indexed |
+| `chunk_index` | INTEGER | No | Position in the document, from 0 |
+| `content` | TEXT | No | The passage |
+
+### `knowledge_embeddings`
+
+| Column | Type | Optional | Description |
+|---|---|---|---|
+| `chunk_id` | INTEGER | No | Primary key, and foreign key to `knowledge_chunks` |
+| `model` | VARCHAR(100) | No | The embedder, `local-hashing-512` |
+| `vector` | JSON | No | 512 numbers |
+
+### `llm_providers`
+
+| Column | Type | Optional | Description |
+|---|---|---|---|
+| `id` | INTEGER | No | Primary key |
+| `slug` | VARCHAR(30) | No | Unique short name, for example `gemini`. Never changes |
+| `name` | VARCHAR(100) | No | Unique display name |
+| `api_format` | VARCHAR(20) | No | `openai`, `gemini` or `anthropic` |
+| `base_url` | VARCHAR(300) | Yes | Empty means the official address |
+| `encrypted_api_key` | TEXT | Yes | Key shared by the provider's models, encrypted |
+| `is_builtin` | BOOLEAN | No | |
+| `created_at`, `updated_at` | TIMESTAMPTZ | No | |
+
+The four built-in providers are added when the table is created.
+
+### `llm_provider_configs`
+
+One row per saved model.
+
+| Column | Type | Optional | Description |
+|---|---|---|---|
+| `id` | INTEGER | No | Primary key |
+| `name` | VARCHAR(100) | No | Unique |
+| `provider` | VARCHAR(30) | No | Foreign key to `llm_providers.slug` |
+| `model` | VARCHAR(100) | No | Model ID as the provider writes it |
+| `base_url` | VARCHAR(300) | Yes | Own address of this model |
+| `encrypted_api_key` | TEXT | Yes | Own key of this model, encrypted |
+| `is_active` | BOOLEAN | No | The model in use. The application keeps this to one row |
+| `is_fallback` | BOOLEAN | No | The backup. The application keeps this to one row |
+| `created_at`, `updated_at` | TIMESTAMPTZ | No | |
+
+### `llm_traces`
+
+| Column | Type | Optional | Description |
+|---|---|---|---|
+| `id` | INTEGER | No | Primary key |
+| `operation` | VARCHAR(50) | No | `analyze`, `assist` or `evaluation`, indexed |
+| `ticket_id` | INTEGER | Yes | No foreign key |
+| `status` | VARCHAR(30) | No | `ok`, `answered`, `needs_review`, `insufficient_evidence`, `invalid_output` or `error` |
+| `provider`, `model` | VARCHAR(30), VARCHAR(100) | Yes | What answered, or failed last |
+| `prompt_version` | VARCHAR(50) | Yes | For example `grounded_support@v1` |
+| `latency_ms` | FLOAT | No | Total time |
+| `input_tokens`, `output_tokens` | INTEGER | Yes | As reported by the provider |
+| `estimated_cost` | FLOAT | Yes | Only when prices are configured |
+| `error_type` | VARCHAR(100) | Yes | |
+| `error_message` | TEXT | Yes | Only messages written by this application |
+| `scores` | JSON | Yes | Quality scores |
+| `spans` | JSON | No | The steps, in order |
+| `created_at` | TIMESTAMPTZ | No | |
+
+### `evaluation_runs`
+
+| Column | Type | Optional | Description |
+|---|---|---|---|
+| `id` | INTEGER | No | Primary key |
+| `dataset` | VARCHAR(200) | No | Name of the question set |
+| `case_count` | INTEGER | No | |
+| `summary` | JSON | No | Average scores and labels |
+| `results` | JSON | No | One entry per question |
+| `created_at` | TIMESTAMPTZ | No | |
+
+## Data flow
+
+```mermaid
+flowchart LR
+    U["Upload"] --> KD[("knowledge_documents<br/>knowledge_chunks<br/>knowledge_embeddings")]
+    T["New ticket"] --> TK[("tickets")]
+    TK --> AN["Analysis"] --> TK
+    KD --> AN
+    TK --> GR["Grounded reply"]
+    KD --> GR
+    GR --> RD[("reply_drafts")]
+    GR -->|"escalation"| TK
+    CF[("llm_providers<br/>llm_provider_configs")] -->|"model and key"| AN
+    CF --> GR
+    AN --> TR[("llm_traces")]
+    GR --> TR
+    EV["Evaluation"] --> ER[("evaluation_runs")]
+    EV --> TR
+```
+
+## Upgrading older databases
+
+`init_database` runs at every start:
+
+1. It creates missing tables.
+2. It adds columns that older versions lack: `base_url` and `is_fallback` on saved models, `error_message` and `scores` on traces, and the two escalation columns on tickets.
+3. It adds built-in providers that are missing. A provider that a user added at Groq's address becomes the built-in Groq, with its key and models.
+
+Existing rows are kept. There is no version table and no way to go back automatically, so [make a backup](13-deployment.md#database) before an upgrade.
+
+Nothing is deleted automatically. Traces, superseded drafts and evaluation runs stay until someone removes them in the database.

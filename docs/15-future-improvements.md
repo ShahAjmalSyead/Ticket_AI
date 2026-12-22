@@ -1,0 +1,60 @@
+# 15. Future Improvements
+
+Previous: [Troubleshooting](14-troubleshooting.md) | [Documentation home](README.md)
+
+> **Nothing in the "Suggestions" section exists today.** These are ideas based on the current code, not promises or plans.
+
+## Known limitations today
+
+- No login, roles or audit log.
+- Search compares words. It misses questions that use completely different words from the document.
+- The checks on replies compare words and figures, not meaning.
+- Nobody is notified of an escalation.
+- Replies must be copied and sent by hand.
+- The ticket list has no pages and no text search.
+- A document cannot be edited, and scanned PDFs cannot be read.
+- Old traces, drafts and evaluation runs are not cleaned up.
+- The clients for OpenAI, Groq and Anthropic have only been tested with simulated services.
+- Package versions are not fixed.
+
+## Suggestions
+
+### High priority
+
+| Suggestion | Why | Where to start |
+|---|---|---|
+| Login and roles | Needed before use outside a trusted network. Would also prove who approved a reply | A user table, and a FastAPI dependency on all routers |
+| Fixed package versions | The same installation every time | `requirements.txt` |
+| Choose a newer default OpenAI model | `gpt-4.1-mini` is due to shut down on January 14, 2027 | `app/core/config.py`, `.env.example` |
+| Test every provider with a real key | Confirms what is now only simulated | The **Test** button, then one analysis and one reply |
+| Repeat the evaluation | The saved report uses an older question set | `python -m evaluation.run_evaluation` |
+
+### Quality of answers
+
+| Suggestion | Why | Where to start |
+|---|---|---|
+| Neural embeddings | Finds passages by meaning | Implement the `Embedder` interface in `embeddings.py`. Existing passages need new vectors |
+| Vector database or `pgvector` | Faster search in large collections | `KnowledgeRepository.search_corpus`, `HybridRetriever` |
+| Scoring by an AI model, for example with RAGAS | Judges meaning, not words. Costs AI calls | `evaluation_service.py` |
+| Text recognition for scanned PDFs | More documents become usable | `text_extraction.py` |
+
+### Everyday use
+
+| Suggestion | Why | Where to start |
+|---|---|---|
+| Notify someone of an escalation | Nobody has to watch the list | `Ticket.escalate` and the services that call it |
+| Send approved replies by email | Saves copying. Must stay behind approval | `reply_review_service.py` |
+| Pages, search and sorting in the ticket list | Needed as tickets grow | `TicketRepository.get_all`, `index.html` |
+| Offer Anthropic Claude in the form | It is supported, but not in the list | `settings.html`, `settings.js` |
+
+### Operation
+
+| Suggestion | Why | Where to start |
+|---|---|---|
+| Docker files | Easier, repeatable installation | New files |
+| Alembic migrations | Version history and a way back | Replace `app/core/migrations.py` |
+| Health endpoint | Monitoring | `app/main.py` |
+| Delete old traces and drafts | Limits growth, and helps with privacy rules | A scheduled script |
+| Linter, type checker and coverage in CI | Finds problems earlier | `.github/workflows/ci.yml` |
+| Tests with PostgreSQL and in a browser | Covers what is now checked by hand | `tests/`, CI |
+| A licence file | Without one, it is unclear how others may use the code | Decision of the owner |
