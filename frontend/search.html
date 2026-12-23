@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Search knowledge base | AI Customer Support Tickets</title>
+  <link rel="stylesheet" href="css/app.css" />
+  <script type="module" src="js/layout.js"></script>
+  <script type="module" src="js/pages/search.js"></script>
+</head>
+<body>
+  <header id="sidebar"></header>
+
+  <main>
+    <div class="page-head">
+      <h1>Search knowledge base</h1>
+      <p>Find passages by keyword and vector search combined, ranked by how well they match.</p>
+    </div>
+
+    <section>
+      <form id="search-form">
+        <label style="margin-top:0">Question or keywords
+          <input name="query" required maxlength="2000" placeholder="e.g. card declined" />
+        </label>
+        <div class="form-grid">
+          <label>Category
+            <select name="category" id="category-select"></select>
+          </label>
+          <label>Document type
+            <select name="document_type" id="type-select"></select>
+          </label>
+        </div>
+        <button type="submit" id="search-btn">Search</button>
+      </form>
+      <div id="page-message" class="message" role="status"></div>
+    </section>
+
+    <section id="results-section" hidden>
+      <h2>Results</h2>
+      <p id="rewritten" class="muted"></p>
+      <div id="search-results"></div>
+    </section>
+  </main>
+</body>
+</html>

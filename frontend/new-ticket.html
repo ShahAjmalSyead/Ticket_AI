@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>New ticket | AI Customer Support Tickets</title>
+  <link rel="stylesheet" href="css/app.css" />
+  <script type="module" src="js/layout.js"></script>
+  <script type="module" src="js/pages/new-ticket.js"></script>
+</head>
+<body>
+  <header id="sidebar"></header>
+
+  <main>
+    <div class="page-head">
+      <h1>New ticket</h1>
+      <p>Record a customer's problem.</p>
+    </div>
+
+    <section class="narrow">
+      <form id="create-form">
+        <label>Customer name
+          <input name="customer_name" required maxlength="100" />
+        </label>
+        <label>Customer email
+          <input name="customer_email" type="email" required />
+        </label>
+        <label>Subject
+          <input name="subject" required maxlength="200" />
+        </label>
+        <label>Issue description
+          <textarea name="description" required></textarea>
+        </label>
+        <button type="submit" id="create-btn">Create ticket</button>
+      </form>
+      <div id="create-message" class="message" role="status"></div>
+      <div id="next-steps" class="actions" hidden>
+        <a class="button" id="open-link">Open ticket</a>
+        <a class="button" id="analyze-link">Analyze with AI</a>
+        <a class="button" id="assist-link">Draft grounded reply</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

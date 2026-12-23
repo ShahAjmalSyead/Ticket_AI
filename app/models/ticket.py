@@ -38,7 +38,17 @@ class Ticket(Base):
     requires_escalation: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     suggested_response: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # Set while the ticket waits for a person to take over. Cleared when someone has handled it.
+    escalated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    escalation_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_now, onupdate=_now
     )
+
+    def escalate(self, reason: str) -> None:
+        """Hand the ticket to a person. A ticket that is already waiting keeps its first reason."""
+        if self.escalated_at is None:
+            self.escalated_at = _now()
+            self.escalation_reason = reason[:500]

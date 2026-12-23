@@ -1,50 +1,115 @@
-import json
 import logging
 
 from google import genai
-from pydantic import ValidationError
+from google.genai import errors, types
 
-from app.core.exceptions import AIProviderError
-from app.integrations.base import AIProvider, TicketAnalysis
+from app.integrations.base import AIProvider, ChatMessage, ProviderTurn, ToolCall, ToolSpec
+from app.integrations.errors import request_error
 
 logger = logging.getLogger(__name__)
 
-PROMPT_TEMPLATE = """You are a customer support assistant.
-Analyze the support ticket below and reply with ONLY a JSON object with these keys:
-- category: one of Technical, Billing, Account, General
-- priority: one of Low, Medium, High, Critical
-- sentiment: one of Positive, Neutral, Negative
-- summary: a short summary of the customer's issue
-- requires_escalation: true or false
-- suggested_response: a polite reply an agent can review before sending
-
-Subject: {subject}
-Description: {description}
-"""
-
 
 class GeminiProvider(AIProvider):
-    def __init__(self, api_key: str, model: str):
-        self.client = genai.Client(api_key=api_key)
+    name = "gemini"
+    label = "Gemini"
+
+    def __init__(
+        self, api_key: str, model: str, timeout_seconds: float = 30.0, base_url: str | None = None
+    ):
+        # The SDK takes its timeout in milliseconds.
+        self.client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(timeout=int(timeout_seconds * 1000), base_url=base_url),
+        )
         self.model = model
 
-    def analyze_ticket(self, subject: str, description: str) -> TicketAnalysis:
-        prompt = PROMPT_TEMPLATE.format(subject=subject, description=description)
+    def chat(self, messages: list[ChatMessage], tools: list[ToolSpec]) -> ProviderTurn:
+        contents = [_to_content(message) for message in messages]
+        config = None
+        if tools:
+            declarations = [
+                types.FunctionDeclaration(
+                    name=tool.name,
+                    description=tool.description,
+                    parameters_json_schema=tool.parameters,
+                )
+                for tool in tools
+            ]
+            config = types.GenerateContentConfig(
+                tools=[types.Tool(function_declarations=declarations)]
+            )
 
         try:
             response = self.client.models.generate_content(
                 model=self.model,
-                contents=prompt,
-                config={"response_mime_type": "application/json"},
+                contents=contents,
+                config=config,
             )
         except Exception as exc:
-            # The real reason goes to the server terminal, so developers can see it.
-            # The API user gets only the generic message, so nothing sensitive leaks.
-            logger.error("Gemini request failed: %s: %s", type(exc).__name__, exc)
-            raise AIProviderError("Gemini request failed") from exc
+            # Log the error type and status only: the message could echo request content.
+            status = exc.code if isinstance(exc, errors.APIError) else None
+            logger.error("%s request failed: %s (status %s)", self.label, type(exc).__name__, status)
+            raise request_error(self.label, self.model, exc, status, str(exc)) from exc
 
-        try:
-            data = json.loads(response.text or "")
-            return TicketAnalysis.model_validate(data)
-        except (json.JSONDecodeError, ValidationError, TypeError) as exc:
-            raise AIProviderError("Gemini returned an invalid response") from exc
+        return _to_turn(response)
+
+
+def _to_content(message: ChatMessage) -> types.Content:
+    if message.role == "user":
+        return types.Content(role="user", parts=[types.Part(text=message.content)])
+
+    if message.role == "assistant":
+        # Send back Gemini's own reply, so it keeps any extra data it needs.
+        if message.provider_data is not None:
+            return message.provider_data
+        parts = []
+        if message.content:
+            parts.append(types.Part(text=message.content))
+        for call in message.tool_calls:
+            parts.append(
+                types.Part(function_call=types.FunctionCall(name=call.name, args=call.arguments))
+            )
+        return types.Content(role="model", parts=parts)
+
+    # Tool result. Gemini expects a dict, so the JSON text is wrapped in one.
+    return types.Content(
+        role="user",
+        parts=[
+            types.Part.from_function_response(
+                name=message.tool_name or "",
+                response={"result": message.content},
+            )
+        ],
+    )
+
+
+def _to_turn(response) -> ProviderTurn:
+    candidates = getattr(response, "candidates", None) or []
+    content = candidates[0].content if candidates else None
+    parts = (content.parts or []) if content is not None else []
+
+    texts = [part.text for part in parts if getattr(part, "text", None)]
+    tool_calls = [
+        ToolCall(
+            name=part.function_call.name,
+            arguments=dict(part.function_call.args or {}),
+            id=getattr(part.function_call, "id", None),
+        )
+        for part in parts
+        if getattr(part, "function_call", None) is not None
+    ]
+    usage = getattr(response, "usage_metadata", None)
+    return ProviderTurn(
+        text="".join(texts) or None,
+        tool_calls=tool_calls,
+        provider_data=content,
+        input_tokens=getattr(usage, "prompt_token_count", None),
+        output_tokens=_output_tokens(usage),
+    )
+
+
+def _output_tokens(usage) -> int | None:
+    """Gemini counts its thinking separately from the answer, but bills both as output."""
+    counts = [getattr(usage, name, None) for name in ("candidates_token_count", "thoughts_token_count")]
+    reported = [n for n in counts if n is not None]
+    return sum(reported) if reported else None

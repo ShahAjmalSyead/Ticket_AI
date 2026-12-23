@@ -1,78 +1,85 @@
-# AI-Powered Customer Support Ticket System
+# AI-Powered Customer Support Copilot
 
-A FastAPI backend where support agents manage customer tickets. Google Gemini analyzes each ticket and returns its category, priority, sentiment, summary, escalation flag, and a suggested reply for an agent to review.
+A web application that helps support teams answer customer tickets. AI sorts each ticket and drafts a reply from the company's own documents, with sources. **The AI never sends anything to a customer:** a support agent reviews and approves every reply.
 
-## Tech stack
-- Python, FastAPI, Pydantic
-- PostgreSQL with SQLAlchemy
-- Google Gemini (`google-genai`)
-- Pytest
+Built with Python, FastAPI, PostgreSQL and plain HTML, CSS and JavaScript. Works with Google Gemini, OpenAI, Groq, Anthropic Claude and other OpenAI-compatible services.
 
-## Project structure
-```
-app/
-  main.py            app entry point
-  api/               URL routes
-  models/            database tables
-  schemas/           request and response shapes
-  repositories/      database reads and writes
-  services/          business rules
-  integrations/      AI providers (Gemini lives here)
-  core/              settings, database connection, exceptions
-tests/               automated tests
-```
+![Grounded reply with its source and the review form](docs/images/grounded-reply.png)
 
-## Setup
+*Example with sample data and a simulated AI service.*
 
-1. Create and activate a virtual environment:
-   ```powershell
-   python -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   ```
-2. Install the packages:
-   ```powershell
-   pip install -r requirements.txt
-   ```
-3. Create the database `ai_support` in PostgreSQL.
-4. Copy `.env.example` to `.env` and fill in your values:
-   ```text
-   DATABASE_URL=postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/ai_support
-   GEMINI_API_KEY=your-gemini-api-key
-   GEMINI_MODEL=gemini-2.5-flash
-   ```
-   Never commit `.env`. It is listed in `.gitignore`.
+## Features
 
-## Run the server
+- **Tickets:** create, update, close and escalate customer tickets
+- **AI analysis:** category, priority, sentiment and summary
+- **Grounded replies:** drafts based only on company documents, with citations and automatic checks
+- **Agent review:** edit and approve, or reject, every draft
+- **Knowledge base:** upload PDF, TXT and Markdown files, and search them
+- **AI providers:** save models with encrypted keys, test them, switch between them, and set a backup
+- **Quality and cost:** evaluation, step-by-step traces, usage metrics, and the cost of every AI call
+- **Reliability:** timeouts, retries, backup model, caching and rate limits
+
+## Quick start
+
+You need Python 3.12 or newer, PostgreSQL, and an API key from an AI provider. In Windows PowerShell:
+
 ```powershell
-uvicorn app.main:app --reload
+git clone https://github.com/ShahAjmalSyead/Ticket_AI.git
+cd Ticket_AI
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+psql -U postgres -c "CREATE DATABASE ai_support;"
+Copy-Item .env.example .env
 ```
-Open http://127.0.0.1:8000/docs to try the API. Tables are created automatically on startup.
 
-## Run the tests
+Open `.env` and set `DATABASE_URL`, `ENCRYPTION_KEY` and your AI key. Create the encryption key with:
+
 ```powershell
-pytest -v
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
-The tests use an in-memory SQLite database and a fake AI provider. They do not use your PostgreSQL database or the Gemini API.
 
-## API endpoints
+Start the application. This also creates the tables:
 
-| Method | Endpoint | Purpose |
-|--------|----------|---------|
-| POST | `/api/tickets` | Create a ticket |
-| GET | `/api/tickets` | Get all tickets |
-| GET | `/api/tickets/{id}` | Get a ticket by ID |
-| PATCH | `/api/tickets/{id}` | Update a ticket |
-| DELETE | `/api/tickets/{id}` | Delete a ticket |
-| POST | `/api/tickets/{id}/analyze` | Analyze a ticket with Gemini |
+```powershell
+python -m uvicorn app.main:app --reload
+```
 
-### Ticket fields
-`customer_name`, `customer_email`, `subject`, `description`, and `status` (Open, In Progress, Resolved, Closed). Analysis adds `category`, `priority`, `sentiment`, `summary`, `requires_escalation`, and `suggested_response`.
+In a second window, with `.venv` activated, load the sample documents:
 
-### Error responses
-- `404`: the ticket does not exist
-- `422`: missing or invalid input
-- `502`: Gemini failed, or returned an invalid response
-- `500`: database error (details are hidden from the client)
+```powershell
+python scripts/seed_knowledge.py
+```
 
-## Switching AI providers
-Gemini is in `app/integrations/gemini_client.py`. To add another provider, write a class that implements `AIProvider` from `app/integrations/base.py`, then change `get_ai_provider` in `app/api/tickets.py`. The ticket code does not need to change.
+Open http://127.0.0.1:8000 for the application, or http://127.0.0.1:8000/docs for the interactive API page. The [installation guide](docs/04-installation-and-setup.md) explains each step, and covers Linux and macOS.
+
+> **Security:** the application has no login. Run it only on your own computer or a trusted network. See [Security](docs/11-security.md).
+
+## Documentation
+
+| Document | Content |
+|---|---|
+| [Documentation home](docs/README.md) | Index, terms and where to start |
+| [Project overview](docs/01-project-overview.md) | Purpose, features, users |
+| [System architecture](docs/02-system-architecture.md) | Parts, how they communicate, design choices |
+| [Technology stack](docs/03-technology-stack.md) | Technologies and versions |
+| [Installation and setup](docs/04-installation-and-setup.md) | Step-by-step installation |
+| [Project structure](docs/05-project-structure.md) | Folders and files |
+| [Functional documentation](docs/06-functional-documentation.md) | How each feature works |
+| [API documentation](docs/07-api-documentation.md) | Every endpoint with examples |
+| [Database documentation](docs/08-database-documentation.md) | Tables and relationships |
+| [Configuration](docs/09-configuration.md) | All environment variables |
+| [User guide](docs/10-user-guide.md) | How to use each page |
+| [Security](docs/11-security.md) | What is protected, and what is not |
+| [Testing](docs/12-testing.md) | Tests, evaluation, and [how the quality scores work](docs/12-testing.md#scores) |
+| [Deployment](docs/13-deployment.md) | Running it on a server |
+| [Troubleshooting](docs/14-troubleshooting.md) | Common problems and FAQ |
+| [Future improvements](docs/15-future-improvements.md) | Known limitations and ideas |
+
+## Tests
+
+```powershell
+pytest
+```
+
+The 378 tests need no database and no API key, and make no paid AI calls.

@@ -1,14 +1,14 @@
 name: CI
 
 # Runs when code is pushed to any branch except main.
+# It runs the tests and the AI check. It never merges anything.
 on:
   push:
     branches-ignore:
       - main
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   check:
@@ -16,50 +16,23 @@ jobs:
     steps:
       # 1. Download the code and install what it needs
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.14"
 
       - run: pip install -r requirements.txt
 
-      # 2. Run the tests and save the output to a file
+      # 2. Run the tests and save the output to a file.
+      #    If a test fails, this step fails and the job stops here.
       - name: Run tests
-        id: tests
-        continue-on-error: true
         shell: bash -o pipefail {0}
         run: pytest -v 2>&1 | tee test_output.txt
 
-      # 3. Ask the AI to read the test output and decide PASS or FAIL
+      # 3. Ask the AI to read the test output.
+      #    If it does not say PASS, this step fails.
       - name: AI reads the test results
-        id: ai
-        if: always()
-        continue-on-error: true
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: gemini-3.5-flash-lite
         run: python scripts/ai_test_check.py
-
-      # 4. Merge only if the tests passed AND the AI said PASS. Otherwise close.
-      - name: Merge or close
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PASSED: ${{ steps.tests.outcome == 'success' && steps.ai.outcome == 'success' }}
-        run: |
-          # GITHUB_REF_NAME is the branch name, set by GitHub itself
-          # Open a pull request into main (it is fine if one already exists)
-          gh pr create --base main --head "$GITHUB_REF_NAME" --title "Merge $GITHUB_REF_NAME" --body "Opened by CI." || true
-          PR=$(gh pr list --head "$GITHUB_REF_NAME" --base main --json number --jq '.[0].number')
-
-          # Post the AI's verdict as a comment, if there is one
-          if [ -f review.md ]; then gh pr comment "$PR" --body-file review.md; fi
-
-          if [ "$PASSED" = "true" ]; then
-            gh pr merge "$PR" --squash
-          else
-            gh pr close "$PR"
-            exit 1
-          fi

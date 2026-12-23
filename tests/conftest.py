@@ -1,8 +1,13 @@
+import json
+from types import SimpleNamespace
 import os
 
 # Set before the app is imported, so tests never use your real database or API key.
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["GEMINI_API_KEY"] = "test-key"
+from cryptography.fernet import Fernet  # noqa: E402
+
+os.environ["ENCRYPTION_KEY"] = Fernet.generate_key().decode()  # random, test-only
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -10,10 +15,13 @@ from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
+from app.api.dependencies import get_cache_dependency, get_rate_limiter  # noqa: E402
 from app.api.tickets import get_ai_provider  # noqa: E402
 from app.core.database import Base, get_db  # noqa: E402
-from app.integrations.base import AIProvider, TicketAnalysis  # noqa: E402
+from app.integrations.base import AIProvider, ProviderTurn, TicketAnalysis  # noqa: E402
 from app.main import app  # noqa: E402
+from app.services.cache import MemoryCache  # noqa: E402
+from app.services.rate_limit import SlidingWindowRateLimiter  # noqa: E402
 
 test_engine = create_engine(
     "sqlite://",
@@ -24,7 +32,10 @@ TestingSession = sessionmaker(bind=test_engine, autocommit=False, autoflush=Fals
 
 
 class FakeProvider(AIProvider):
-    """Stands in for Gemini. Returns a fixed result, or raises a fixed error."""
+    """Stands in for Gemini or OpenAI. Returns a fixed reply, or raises a fixed error."""
+
+    name = "fake"
+    model = "fake-model"
 
     def __init__(self):
         self.result = TicketAnalysis(
@@ -37,10 +48,10 @@ class FakeProvider(AIProvider):
         )
         self.error: Exception | None = None
 
-    def analyze_ticket(self, subject: str, description: str) -> TicketAnalysis:
+    def chat(self, messages, tools) -> ProviderTurn:
         if self.error is not None:
             raise self.error
-        return self.result
+        return ProviderTurn(text=json.dumps(self.result.model_dump()))
 
 
 @pytest.fixture
@@ -61,6 +72,9 @@ def client(fake_ai):
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_ai_provider] = lambda: fake_ai
+    # A fresh cache and a high limit for every test, so tests never share state.
+    app.dependency_overrides[get_cache_dependency] = lambda: MemoryCache()
+    app.dependency_overrides[get_rate_limiter] = lambda: SlidingWindowRateLimiter(limit=10_000)
 
     yield TestClient(app)
 
@@ -76,3 +90,34 @@ def sample_ticket() -> dict:
         "subject": "Double charge",
         "description": "I was charged twice for my order.",
     }
+
+
+@pytest.fixture
+def kb_session():
+    """A separate in-memory database with every table, for knowledge base tests."""
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    session = sessionmaker(bind=engine, autocommit=False, autoflush=False)()
+    yield session
+    session.close()
+    Base.metadata.drop_all(bind=engine)
+    engine.dispose()
+
+
+@pytest.fixture
+def seeded(kb_session):
+    """The sample knowledge base (the knowledge_base folder) loaded into kb_session."""
+    from app.repositories.knowledge_repository import KnowledgeRepository
+    from app.services.knowledge_service import KnowledgeService
+    from app.services.sample_knowledge import KNOWLEDGE_BASE_DIR, SAMPLE_DOCUMENTS
+
+    cache = MemoryCache()
+    service = KnowledgeService(KnowledgeRepository(kb_session))
+    for filename, (title, document_type, category) in SAMPLE_DOCUMENTS.items():
+        data = (KNOWLEDGE_BASE_DIR / filename).read_bytes()
+        service.upload(filename, data, title, document_type, category)
+    return SimpleNamespace(db=kb_session, cache=cache, service=service)

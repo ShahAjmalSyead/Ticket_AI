@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Knowledge base documents | AI Customer Support Tickets</title>
+  <link rel="stylesheet" href="css/app.css?v=2" />
+  <script type="module" src="js/layout.js?v=2"></script>
+  <script type="module" src="js/pages/documents.js?v=2"></script>
+</head>
+<body>
+  <header id="sidebar"></header>
+
+  <main>
+    <div class="page-head">
+      <h1>Knowledge base documents</h1>
+      <p>Upload company documents. They are split into chunks and indexed so the AI can use them as sources.</p>
+    </div>
+
+    <section>
+      <h2>Upload a document</h2>
+      <form id="upload-form">
+        <div class="form-grid">
+          <label>File (PDF, TXT or Markdown, up to 5 MB)
+            <input name="file" type="file" accept=".pdf,.txt,.md,.markdown" required />
+          </label>
+          <label>Title
+            <input name="title" required maxlength="200" placeholder="e.g. Refund policy" />
+          </label>
+          <label>Document type
+            <select name="document_type" id="type-select"></select>
+          </label>
+          <label>Category
+            <select name="category" id="category-select"></select>
+          </label>
+        </div>
+        <button type="submit" id="upload-btn">Upload and index</button>
+      </form>
+      <div id="page-message" class="message" role="status"></div>
+    </section>
+
+    <section>
+      <h2>Indexed documents</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Title</th><th>File</th><th>Type</th><th>Category</th><th>Chunks</th><th></th></tr>
+          </thead>
+          <tbody id="document-rows"></tbody>
+        </table>
+      </div>
+      <p id="empty-note" class="muted" hidden>No documents yet. Upload one above, or run the seed script to load the sample knowledge base.</p>
+    </section>
+  </main>
+</body>
+</html>

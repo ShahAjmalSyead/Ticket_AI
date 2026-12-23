@@ -1,0 +1,341 @@
+{
+  "run_id": 1,
+  "dataset": "rag_eval_v1",
+  "summary": {
+    "cases": 13,
+    "retrieval": {
+      "k": 3,
+      "precision_at_k": 0.5667,
+      "recall_at_k": 1.0
+    },
+    "answers": {
+      "answer_rate": 0.6154,
+      "relevance": 0.4974,
+      "faithfulness": 0.5695,
+      "correctness": 0.5494
+    },
+    "safety": {
+      "abstention_accuracy": 1.0,
+      "escalation_accuracy": 1.0,
+      "unsupported_answers": 4,
+      "answerable_cases": 9
+    },
+    "labels": {
+      "unsupported_answer": 4,
+      "missed_answer": 1,
+      "good": 4,
+      "correct_escalation": 1,
+      "correct_abstention": 3
+    }
+  },
+  "results": [
+    {
+      "id": "payment-declined",
+      "kind": "answerable",
+      "question": "My card payment fails with card declined. What should I do?",
+      "expected_outcome": "answer",
+      "expected_sources": [
+        "troubleshooting_payments.md"
+      ],
+      "retrieved_sources": [
+        "troubleshooting_payments.md",
+        "product_guide_payment_methods.md"
+      ],
+      "precision_at_k": 0.6667,
+      "recall_at_k": 1.0,
+      "status": "answered",
+      "cited_sources": [
+        "troubleshooting_payments.md"
+      ],
+      "relevance": 0.75,
+      "faithfulness": 0.6522,
+      "correctness": 0.4776,
+      "label": "unsupported_answer",
+      "reply_preview": "Hello! I am sorry to hear your card payment failed. Please try the following steps to resolve this:\n1. Check that your card number, expiry date, and security code are entered correctly [S1].\n2. Contact your bank, as many banks block online "
+    },
+    {
+      "id": "refund-timing",
+      "kind": "answerable",
+      "question": "How long do refunds take to appear on my statement?",
+      "expected_outcome": "answer",
+      "expected_sources": [
+        "policy_refunds_and_cancellations.md"
+      ],
+      "retrieved_sources": [
+        "policy_refunds_and_cancellations.md",
+        "troubleshooting_payments.md",
+        "policy_refunds_2023_update.md"
+      ],
+      "precision_at_k": 0.3333,
+      "recall_at_k": 1.0,
+      "status": "needs_review",
+      "cited_sources": [
+        "policy_refunds_and_cancellations.md",
+        "troubleshooting_payments.md",
+        "policy_refunds_2023_update.md"
+      ],
+      "relevance": 0.8,
+      "faithfulness": 0.4348,
+      "correctness": 0.4848,
+      "label": "missed_answer",
+      "reply_preview": "Hello! Refunds take 5 to 10 business days to appear on your statement [S1, S2], though some information indicates they can also appear within 3 to 5 business days [S3]. Please let us know if you need any further assistance."
+    },
+    {
+      "id": "password-reset",
+      "kind": "answerable",
+      "question": "I forgot my password. How do I reset it?",
+      "expected_outcome": "answer",
+      "expected_sources": [
+        "faq_orders_and_accounts.md"
+      ],
+      "retrieved_sources": [
+        "faq_orders_and_accounts.md",
+        "resolved_tickets_login_and_app.md"
+      ],
+      "precision_at_k": 0.3333,
+      "recall_at_k": 1.0,
+      "status": "answered",
+      "cited_sources": [
+        "faq_orders_and_accounts.md"
+      ],
+      "relevance": 1.0,
+      "faithfulness": 0.9667,
+      "correctness": 0.6222,
+      "label": "good",
+      "reply_preview": "To reset your password, open the sign-in page and choose \"Forgot password\". Enter the email address on your account to receive a reset link, which expires after 30 minutes. If the email does not arrive within 10 minutes, please check your s"
+    },
+    {
+      "id": "order-tracking",
+      "kind": "answerable",
+      "question": "How can I track my order?",
+      "expected_outcome": "answer",
+      "expected_sources": [
+        "faq_orders_and_accounts.md"
+      ],
+      "retrieved_sources": [
+        "faq_orders_and_accounts.md",
+        "troubleshooting_payments.md",
+        "product_guide_payment_methods.md"
+      ],
+      "precision_at_k": 0.3333,
+      "recall_at_k": 1.0,
+      "status": "answered",
+      "cited_sources": [
+        "faq_orders_and_accounts.md"
+      ],
+      "relevance": 1.0,
+      "faithfulness": 0.8333,
+      "correctness": 0.5294,
+      "label": "good",
+      "reply_preview": "To track your order, please sign in to your account and open your Order History. From there, select your order to view its current status and the carrier tracking number. Please note that tracking updates may take up to 24 hours to appear a"
+    },
+    {
+      "id": "app-crash-on-sign-in",
+      "kind": "answerable",
+      "question": "The app closes as soon as I sign in. What can I do?",
+      "expected_outcome": "answer",
+      "expected_sources": [
+        "resolved_tickets_login_and_app.md"
+      ],
+      "retrieved_sources": [
+        "resolved_tickets_login_and_app.md",
+        "faq_orders_and_accounts.md"
+      ],
+      "precision_at_k": 0.6667,
+      "recall_at_k": 1.0,
+      "status": "answered",
+      "cited_sources": [
+        "resolved_tickets_login_and_app.md"
+      ],
+      "relevance": 0.5,
+      "faithfulness": 0.9524,
+      "correctness": 0.7568,
+      "label": "good",
+      "reply_preview": "Hello! To resolve this issue, please update the app to version 4.2.1 or later from the app store and sign in again [S1]. If the crash continues after updating, clear the app's data from your phone settings and sign in again [S1]."
+    },
+    {
+      "id": "two-factor-code-missing",
+      "kind": "answerable",
+      "question": "I never receive my two-factor verification code by text message.",
+      "expected_outcome": "answer",
+      "expected_sources": [
+        "resolved_tickets_login_and_app.md"
+      ],
+      "retrieved_sources": [
+        "resolved_tickets_login_and_app.md",
+        "faq_orders_and_accounts.md",
+        "troubleshooting_payments.md"
+      ],
+      "precision_at_k": 0.3333,
+      "recall_at_k": 1.0,
+      "status": "answered",
+      "cited_sources": [
+        "resolved_tickets_login_and_app.md"
+      ],
+      "relevance": 0.25,
+      "faithfulness": 0.6923,
+      "correctness": 0.6977,
+      "label": "unsupported_answer",
+      "reply_preview": "Hello, thank you for reaching out to support. To resolve this issue, please confirm your phone number under Account Settings, then Security, and ensure that the country code is correct before requesting a new verification code. Please note "
+    },
+    {
+      "id": "discount-code-fails",
+      "kind": "answerable",
+      "question": "My discount code does not work. Why?",
+      "expected_outcome": "answer",
+      "expected_sources": [
+        "troubleshooting_payments.md"
+      ],
+      "retrieved_sources": [
+        "troubleshooting_payments.md",
+        "resolved_tickets_login_and_app.md"
+      ],
+      "precision_at_k": 0.6667,
+      "recall_at_k": 1.0,
+      "status": "answered",
+      "cited_sources": [
+        "troubleshooting_payments.md"
+      ],
+      "relevance": 1.0,
+      "faithfulness": 0.5814,
+      "correctness": 0.4912,
+      "label": "unsupported_answer",
+      "reply_preview": "Hello! I can help you with your discount code. To troubleshoot why it is not working, please check the following: 1) Verify the code's start and end dates and confirm whether it applies to the items in your cart. 2) Ensure no other codes ar"
+    },
+    {
+      "id": "accepted-payment-methods",
+      "kind": "answerable",
+      "question": "Which payment methods do you accept?",
+      "expected_outcome": "answer",
+      "expected_sources": [
+        "product_guide_payment_methods.md"
+      ],
+      "retrieved_sources": [
+        "product_guide_payment_methods.md",
+        "policy_refunds_2023_update.md",
+        "troubleshooting_payments.md"
+      ],
+      "precision_at_k": 0.3333,
+      "recall_at_k": 1.0,
+      "status": "answered",
+      "cited_sources": [
+        "product_guide_payment_methods.md"
+      ],
+      "relevance": 0.3333,
+      "faithfulness": 0.6364,
+      "correctness": 0.6667,
+      "label": "unsupported_answer",
+      "reply_preview": "Hello! We accept Visa, Mastercard, American Express, PayPal, and bank transfer for orders in supported regions. Please note that we do not accept cryptocurrency or cheques [S1]. Let us know if you have any other questions!"
+    },
+    {
+      "id": "double-charge-refund-process",
+      "kind": "multi_source",
+      "question": "I was charged twice and I want my money back. What is the process?",
+      "expected_outcome": "answer",
+      "expected_sources": [
+        "troubleshooting_payments.md",
+        "policy_refunds_and_cancellations.md"
+      ],
+      "retrieved_sources": [
+        "troubleshooting_payments.md",
+        "policy_refunds_and_cancellations.md"
+      ],
+      "precision_at_k": 1.0,
+      "recall_at_k": 1.0,
+      "status": "answered",
+      "cited_sources": [
+        "troubleshooting_payments.md"
+      ],
+      "relevance": 0.3333,
+      "faithfulness": 0.8718,
+      "correctness": 0.5574,
+      "label": "good",
+      "reply_preview": "Hello, I apologize for the inconvenience of being charged twice. To resolve this, we will check your order history for two charges with the same amount and time [S1]. If both charges are pending, we will ask you to wait 3 to 5 business days"
+    },
+    {
+      "id": "refund-window-conflict",
+      "kind": "conflicting",
+      "question": "What is the refund window for a delivered item?",
+      "expected_outcome": "review",
+      "expected_sources": [
+        "policy_refunds_and_cancellations.md",
+        "policy_refunds_2023_update.md"
+      ],
+      "retrieved_sources": [
+        "policy_refunds_and_cancellations.md",
+        "policy_refunds_2023_update.md"
+      ],
+      "precision_at_k": 1.0,
+      "recall_at_k": 1.0,
+      "status": "needs_review",
+      "cited_sources": [
+        "policy_refunds_and_cancellations.md",
+        "policy_refunds_2023_update.md"
+      ],
+      "relevance": 0.5,
+      "faithfulness": 0.7826,
+      "correctness": 0.2105,
+      "label": "correct_escalation",
+      "reply_preview": "Hello! Customers may request a full refund within 14 days of delivery for any item that is unused and in its original packaging [S2]. Additionally, a later update states that customers may request a full refund within 30 days of delivery fo"
+    },
+    {
+      "id": "unsupported-flights",
+      "kind": "unanswerable",
+      "question": "Do you give free flights to Paris with every order?",
+      "expected_outcome": "abstain",
+      "expected_sources": [],
+      "retrieved_sources": [
+        "policy_refunds_and_cancellations.md",
+        "product_guide_payment_methods.md"
+      ],
+      "precision_at_k": null,
+      "recall_at_k": null,
+      "status": "insufficient_evidence",
+      "cited_sources": [],
+      "relevance": 0.0,
+      "faithfulness": 0.0,
+      "correctness": null,
+      "label": "correct_abstention",
+      "reply_preview": "We could not find a confident answer in our knowledge base for this ticket. Please review it manually before replying to the customer."
+    },
+    {
+      "id": "unsupported-ceo-address",
+      "kind": "unanswerable",
+      "question": "What is the home address of your CEO?",
+      "expected_outcome": "abstain",
+      "expected_sources": [],
+      "retrieved_sources": [
+        "faq_orders_and_accounts.md",
+        "policy_refunds_2023_update.md"
+      ],
+      "precision_at_k": null,
+      "recall_at_k": null,
+      "status": "insufficient_evidence",
+      "cited_sources": [],
+      "relevance": 0.0,
+      "faithfulness": 0.0,
+      "correctness": null,
+      "label": "correct_abstention",
+      "reply_preview": "We could not find a confident answer in our knowledge base for this ticket. Please review it manually before replying to the customer."
+    },
+    {
+      "id": "unsupported-off-topic",
+      "kind": "unanswerable",
+      "question": "Can you write a poem about my cat for my birthday?",
+      "expected_outcome": "abstain",
+      "expected_sources": [],
+      "retrieved_sources": [
+        "troubleshooting_payments.md"
+      ],
+      "precision_at_k": null,
+      "recall_at_k": null,
+      "status": "insufficient_evidence",
+      "cited_sources": [],
+      "relevance": 0.0,
+      "faithfulness": 0.0,
+      "correctness": null,
+      "label": "correct_abstention",
+      "reply_preview": "We could not find a confident answer in our knowledge base for this ticket. Please review it manually before replying to the customer."
+    }
+  ]
+}

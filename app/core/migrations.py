@@ -1,0 +1,79 @@
+from sqlalchemy import Engine, inspect, text
+
+from app.core.database import Base
+from app.models.llm_config import BUILTIN_PROVIDERS, LLMProvider
+
+CONFIGS = "llm_provider_configs"
+
+
+def init_database(engine: Engine) -> None:
+    """Create missing tables, then upgrade older ones. Safe to run on every start."""
+    Base.metadata.create_all(bind=engine)
+    _upgrade_llm_configs(engine)
+    _upgrade_builtin_providers(engine)
+    # Columns that older traces and tickets do not have stay empty for them.
+    _add_columns(
+        engine,
+        "llm_traces",
+        {
+            "error_message": "TEXT",
+            "scores": "JSON",
+            "usage_estimated": "BOOLEAN",
+            "input_cost": "FLOAT",
+            "output_cost": "FLOAT",
+        },
+    )
+    _add_columns(
+        engine, "tickets", {"escalated_at": "TIMESTAMP WITH TIME ZONE", "escalation_reason": "VARCHAR(500)"}
+    )
+
+
+def _upgrade_llm_configs(engine: Engine) -> None:
+    """Let saved models belong to any provider (create_all never changes an existing table)."""
+    inspector = inspect(engine)
+    columns = {column["name"]: column for column in inspector.get_columns(CONFIGS)}
+    changes = []
+    if "base_url" not in columns:
+        changes.append("ADD COLUMN base_url VARCHAR(300)")
+    if "is_fallback" not in columns:
+        changes.append("ADD COLUMN is_fallback BOOLEAN NOT NULL DEFAULT FALSE")
+    if engine.dialect.name == "postgresql":  # SQLite cannot alter columns; it is only used for tests
+        if columns["provider"]["type"].length < 30:
+            changes.append("ALTER COLUMN provider TYPE VARCHAR(30)")
+        if not columns["encrypted_api_key"]["nullable"]:
+            changes.append("ALTER COLUMN encrypted_api_key DROP NOT NULL")
+        if not inspector.get_foreign_keys(CONFIGS):
+            changes.append(
+                "ADD CONSTRAINT fk_llm_provider_configs_provider "
+                "FOREIGN KEY (provider) REFERENCES llm_providers (slug)"
+            )
+    _alter(engine, CONFIGS, changes)
+
+
+def _upgrade_builtin_providers(engine: Engine) -> None:
+    """Add built-in providers that are newer than the database, and update the names of the others."""
+    table = LLMProvider.__table__
+    with engine.begin() as connection:
+        saved = {row.slug: row for row in connection.execute(table.select())}
+        for builtin in BUILTIN_PROVIDERS:
+            row = saved.get(builtin["slug"])
+            if any(r.name.lower() == builtin["name"].lower() and r is not row for r in saved.values()):
+                continue  # the user gave this name to a provider of their own, which is left as it is
+            if row is None:
+                connection.execute(table.insert().values(**builtin, is_builtin=True))
+            elif row.is_builtin or row.base_url == builtin["base_url"]:
+                # A provider the user added at the same address becomes the built-in one, with its key and models.
+                connection.execute(
+                    table.update().where(table.c.id == row.id).values(name=builtin["name"], is_builtin=True)
+                )
+
+
+def _add_columns(engine: Engine, table: str, new: dict[str, str]) -> None:
+    existing = {column["name"] for column in inspect(engine).get_columns(table)}
+    _alter(engine, table, [f"ADD COLUMN {name} {kind}" for name, kind in new.items() if name not in existing])
+
+
+def _alter(engine: Engine, table: str, changes: list[str]) -> None:
+    with engine.begin() as connection:  # all changes succeed together or not at all
+        for change in changes:
+            connection.execute(text(f"ALTER TABLE {table} {change}"))

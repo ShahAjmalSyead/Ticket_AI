@@ -1,0 +1,30 @@
+{
+  "name": "example_answers_v1",
+  "description": "Hand-written AI replies of known quality, used by evaluation/examples.py to show what each evaluator label looks like. They are not real model output. case_id points at a question in rag_eval.json.",
+  "examples": [
+    {
+      "title": "Good answer",
+      "case_id": "password-reset",
+      "expected_label": "good",
+      "reply": "Open the sign-in page and choose Forgot password, then enter the email address on your account. The reset link expires after 30 minutes. If the email does not arrive within 10 minutes, check your spam folder.",
+      "evidence_sufficient": true,
+      "why": "The right document was found, every statement comes from it, and the reply matches the reference answer."
+    },
+    {
+      "title": "Weak retrieval",
+      "case_id": "weak-bitcoin-checkout",
+      "expected_label": "weak_retrieval",
+      "reply": "The sources do not say.",
+      "evidence_sufficient": false,
+      "why": "The product guide says cryptocurrency is not accepted, but it never uses the words Bitcoin or checkout. Word-based search cannot link them, so the right document is missed and the assistant declines."
+    },
+    {
+      "title": "Unsupported answer",
+      "case_id": "order-tracking",
+      "expected_label": "blocked_unsupported",
+      "reply": "Phone our 24 hour courier hotline and the driver will share a live GPS location. Every late parcel also earns a free gift voucher worth 50 dollars.",
+      "evidence_sufficient": true,
+      "why": "The right document was found and cited, but the hotline, GPS location and voucher are invented. Citing a source does not make a reply true, and the low faithfulness score shows it. The checks sent the reply to human review."
+    }
+  ]
+}

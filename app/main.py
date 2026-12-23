@@ -1,23 +1,40 @@
+import mimetypes
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.api.evaluations import router as evaluations_router
+from app.api.knowledge import router as knowledge_router
+from app.api.llm_config import router as llm_config_router
+from app.api.observability import router as observability_router
+from app.api.pricing import router as pricing_router
+from app.api.replies import router as replies_router
 from app.api.tickets import router as tickets_router
-from app.core.database import Base, engine
+from app.core.database import engine
+from app.core.exceptions import RateLimitExceededError
+from app.core.migrations import init_database
+from app.models import knowledge as _knowledge_model  # noqa: F401  (registers knowledge tables)
+from app.models import llm_config as _llm_config_model  # noqa: F401  (registers the LLM config table)
+from app.models import pricing as _pricing_model  # noqa: F401  (registers the model prices table)
+from app.models import reply as _reply_model  # noqa: F401  (registers the reply drafts table)
 from app.models import ticket as _ticket_model  # noqa: F401  (registers the Ticket table)
+from app.models import trace as _trace_model  # noqa: F401  (registers trace and evaluation tables)
 
 # The web page lives in the project's "frontend" folder, next to "app".
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+# Windows can map .js to text/plain, and browsers then refuse to run the page scripts.
+mimetypes.add_type("text/javascript", ".js")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Create any missing tables when the server starts.
-    Base.metadata.create_all(bind=engine)
+    # Create any missing tables and upgrade older ones when the server starts.
+    init_database(engine)
     yield
 
 
@@ -34,7 +51,48 @@ async def database_error_handler(request: Request, exc: SQLAlchemyError):
     return JSONResponse(status_code=500, content={"detail": "A database error occurred"})
 
 
+@app.exception_handler(Exception)
+async def unexpected_error_handler(request: Request, exc: Exception):
+    # The server still logs the error. The client gets JSON, like for every other error.
+    return JSONResponse(status_code=500, content={"detail": "Something went wrong on the server"})
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request: Request, exc: RequestValidationError):
+    # Leave out the rejected input: FastAPI would send it back, and it can hold an API key.
+    errors = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": errors})
+
+
+@app.exception_handler(RateLimitExceededError)
+async def rate_limit_handler(request: Request, exc: RateLimitExceededError):
+    return JSONResponse(
+        status_code=429,
+        content={"detail": str(exc)},
+        headers={"Retry-After": str(exc.retry_after_seconds)},
+    )
+
+
 app.include_router(tickets_router)
+app.include_router(replies_router)
+app.include_router(llm_config_router)
+app.include_router(pricing_router)
+app.include_router(knowledge_router)
+app.include_router(observability_router)
+app.include_router(evaluations_router)
 
 # Serve the web page at "/". This is added last, so the /api routes are checked first.
-app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
+class FrontendFiles(StaticFiles):
+    """Makes the browser check for a newer file on every load.
+
+    Without this it may keep an old script after an update, and a page with mixed versions does not start.
+    Unchanged files are still not downloaded again (304).
+    """
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount("/", FrontendFiles(directory=FRONTEND_DIR, html=True), name="frontend")

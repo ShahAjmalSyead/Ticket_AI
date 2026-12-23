@@ -1,0 +1,140 @@
+# 5. Project Structure
+
+Previous: [Installation and setup](04-installation-and-setup.md) | [Documentation home](README.md) | Next: [Functional documentation](06-functional-documentation.md)
+
+```text
+.
+├── app/                    the backend
+│   ├── main.py             starts the application
+│   ├── api/                API routes
+│   ├── schemas/            request and response shapes
+│   ├── services/           business rules and AI logic
+│   ├── repositories/       database reads and writes
+│   ├── models/             database tables
+│   ├── integrations/       AI provider clients
+│   └── core/               settings, database, encryption, errors
+├── frontend/               the web pages
+│   ├── *.html              one file per page
+│   ├── css/app.css         shared styles
+│   └── js/                 shared code, and one script per page in js/pages/
+├── knowledge_base/         sample company documents
+├── evaluation/             test questions, reports and commands
+├── scripts/                command-line and CI scripts
+├── tests/                  automated tests
+├── docs/                   this documentation
+├── .github/workflows/      continuous integration
+├── .env.example            template for the settings file
+├── requirements.txt        Python packages
+└── pytest.ini              test settings
+```
+
+## `app/main.py`
+
+Creates the FastAPI application. It runs the table setup at startup, turns unexpected errors into safe JSON, connects all routes, and serves `frontend/` at `/`.
+
+## `app/api/`: routes
+
+| File | Purpose | Uses |
+|---|---|---|
+| `tickets.py` | Tickets, escalation, analysis, grounded replies. Chooses the AI provider for each request | Ticket, analysis, assist and review services |
+| `replies.py` | List, approve and reject drafts | Reply review service |
+| `knowledge.py` | Upload, list, delete and search documents | Knowledge service, retriever |
+| `llm_config.py` | AI providers and saved models | LLM config service |
+| `pricing.py` | Model prices and cost predictions | Pricing repository, `services/pricing.py` |
+| `observability.py` | Traces, metrics and prompt versions | Trace repository, metrics service |
+| `evaluations.py` | Run and list evaluations | Evaluation service |
+| `dependencies.py` | Shared cache, embedder and rate limiter | `cache.py`, `embeddings.py`, `rate_limit.py` |
+
+## `app/schemas/`: data shapes
+
+| File | Describes |
+|---|---|
+| `ticket.py` | Tickets, updates and escalation |
+| `assist.py` | Grounded replies, citations, and the answer the AI must return |
+| `reply.py` | Drafts, approval and rejection |
+| `knowledge.py`, `search.py` | Documents, search requests and results |
+| `llm_config.py` | Providers and models, with the base URL checks |
+| `pricing.py` | Model prices and predictions |
+| `trace.py` | Traces and prompt versions |
+
+## `app/services/`: business rules
+
+| File | Purpose |
+|---|---|
+| `ticket_service.py` | Ticket rules |
+| `analysis_service.py` | Analyzes one ticket, saves the result and the trace |
+| `llm_service.py` | Conversation with the AI: tool rounds and checking the JSON answer |
+| `support_tools.py` | The two tools the AI may use: `lookup_ticket` and `search_knowledge` |
+| `prompts.py` | Every prompt, by version |
+| `grounded_assist_service.py` | Drafts a reply from sources and checks it |
+| `reply_review_service.py` | Saves drafts, records approvals and rejections |
+| `knowledge_service.py` | Upload pipeline: read, split, embed, save |
+| `text_extraction.py`, `chunking.py` | Read text from files, split it into passages |
+| `embeddings.py`, `text_processing.py` | Search vectors, and splitting text into words |
+| `retrieval.py` | Combined keyword and vector search with reranking |
+| `sample_knowledge.py` | Titles and types of the sample documents |
+| `llm_config_service.py` | Rules for providers, models and keys |
+| `evaluation_service.py`, `text_metrics.py` | Evaluation runs and quality scores |
+| `tracing.py`, `metrics_service.py` | Records each AI request, and adds up the totals |
+| `pricing.py` | Finds the price of a model, calculates costs, estimates missing token counts |
+| `cache.py`, `rate_limit.py` | Cache and request limits, in memory or in Redis |
+
+## `app/repositories/`: database access
+
+`ticket_repository.py`, `reply_repository.py`, `knowledge_repository.py`, `llm_config_repository.py`, `pricing_repository.py` and `trace_repository.py` (which also holds evaluation runs). Services use them for all database work.
+
+## `app/models/`: tables
+
+`ticket.py`, `reply.py`, `knowledge.py`, `llm_config.py`, `pricing.py` and `trace.py`. See [Database documentation](08-database-documentation.md).
+
+## `app/integrations/`: AI providers
+
+| File | Purpose |
+|---|---|
+| `base.py` | The common interface, and the message, tool and analysis types |
+| `gemini_client.py`, `openai_client.py`, `anthropic_client.py` | One client per API format |
+| `factory.py` | Creates the right client from saved or `.env` settings |
+| `resilience.py` | Retries and the backup provider |
+| `errors.py` | Turns provider errors into clear, safe messages |
+
+## `app/core/`: foundations
+
+| File | Purpose |
+|---|---|
+| `config.py` | Reads all settings |
+| `database.py` | Database connection and sessions |
+| `migrations.py` | Creates and upgrades tables at startup |
+| `encryption.py` | Encrypts, decrypts and masks API keys |
+| `starter_prices.json` | Prices copied once into a new `model_prices` table |
+| `exceptions.py` | The application's own error types |
+
+## `frontend/`: web pages
+
+| Page | Script in `js/pages/` | Task |
+|---|---|---|
+| `index.html` | `tickets.js` | All tickets |
+| `new-ticket.html` | `new-ticket.js` | Create a ticket |
+| `analyze.html` | `analyze.js` | Ticket analysis |
+| `assist.html` | `assist.js` | Grounded replies and review |
+| `documents.html` | `documents.js` | Knowledge base documents |
+| `search.html` | `search.js` | Search the documents |
+| `evaluation.html` | `evaluation.js` | Evaluation |
+| `traces.html` | `traces.js` | Request traces |
+| `metrics.html` | `metrics.js` | Usage metrics |
+| `settings.html` | `settings.js` | AI providers |
+
+**To add a page:** create the HTML file and its script, then add one line to `NAVIGATION` in `js/layout.js`. A test checks that every page is in the navigation.
+
+## Other folders
+
+| Path | Purpose |
+|---|---|
+| `knowledge_base/` | Six sample documents. `policy_refunds_2023_update.md` disagrees with the current refund policy **on purpose**, to test how conflicts are handled |
+| `evaluation/datasets/rag_eval.json` | 15 test questions with the expected sources and answers |
+| `evaluation/datasets/example_answers.json` | Hand-written answers used by the examples command |
+| `evaluation/run_evaluation.py`, `examples.py` | Commands, see [Testing](12-testing.md#evaluating-answer-quality) |
+| `evaluation/reports/` | Saved reports |
+| `scripts/seed_knowledge.py` | Loads the sample documents |
+| `scripts/ai_test_check.py` | Used in CI: asks Gemini to read the test output |
+| `scripts/ai_review.py` | Asks Gemini to review a code change. The current CI workflow does not use it |
+| `tests/` | Automated tests, see [Testing](12-testing.md) |

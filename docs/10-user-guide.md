@@ -1,0 +1,155 @@
+# 10. User Guide
+
+Previous: [Configuration](09-configuration.md) | [Documentation home](README.md) | Next: [Security](11-security.md)
+
+This guide is for support agents and team leads. No technical knowledge is needed. The screenshots show example customers and answers from a simulated AI service.
+
+## Getting started
+
+1. Ask your administrator for the address of the application. On the computer where it runs, it is http://127.0.0.1:8000.
+2. Open it in your browser. **There is no login or registration.** The application opens on **All tickets**.
+3. Use the menu on the left to move between pages. On a small screen, press **Menu**.
+
+| Menu | Pages |
+|---|---|
+| Tickets | All tickets, New ticket, Ticket analysis, Grounded replies |
+| Knowledge base | Documents, Search |
+| AI quality | Evaluation, Request traces, Usage metrics |
+| Settings | AI providers |
+
+**First use:** an administrator should [add an AI model](#ai-providers) and [upload documents](#documents). Without them the AI pages cannot help you.
+
+## A typical ticket from start to finish
+
+1. **New ticket:** record the problem.
+2. **Ticket analysis:** see how urgent it is and what it is about.
+3. **Grounded replies:** get a draft with sources, correct it, and approve it.
+4. Copy the approved text into your email or chat program and send it. **The application does not send anything.**
+5. **All tickets:** set the status to Resolved or Closed.
+
+## All tickets
+
+This is the main page. It lists every ticket. Click a subject to see the details.
+
+![All tickets page with one ticket open](images/tickets.png)
+
+| To do this | Do this |
+|---|---|
+| Change the status | Choose a status, then **Save status** |
+| See urgent or unclear cases | Tick **Escalated only** |
+| Hand a ticket to a person | Type a reason, then **Escalate to a person** |
+| Finish an escalation | **Mark as handled** |
+| Delete a ticket | **Delete ticket**, then confirm. Its drafts are deleted too, and this cannot be undone |
+
+Nobody is notified of an escalation, so agree in your team who checks this list.
+
+## New ticket
+
+![New ticket page](images/new-ticket.png)
+
+1. Fill in the customer's name, email, subject and the problem.
+2. Press **Create ticket**.
+3. Use the links that appear to open, analyze or answer the ticket.
+
+Do not type passwords or full card numbers into a ticket. The subject and the description are sent to the AI provider.
+
+## Ticket analysis
+
+![Ticket analysis page with a result](images/ticket-analysis.png)
+
+1. Choose a ticket.
+2. Press **Analyze with AI** and wait. It usually takes a few seconds.
+3. Read the category, priority, sentiment and summary.
+
+The **first draft is not checked**. Use Grounded replies for a text you want to send. Pressing the button again replaces the old analysis.
+
+## Grounded replies
+
+![Grounded reply with its source and the review form](images/grounded-reply.png)
+
+1. Choose a ticket and press **Draft grounded reply**.
+2. Look at the label next to "Suggested reply":
+
+   | Label | What to do |
+   |---|---|
+   | **Answered with sources** | Compare the reply with the sources, then approve it |
+   | **Needs human review** | Read the reasons. The draft was not verified: check every statement |
+   | **Not in knowledge base** | The documents hold no answer. Write the reply yourself |
+
+3. Read the **Sources**. `[S1]` in the reply refers to the source with that number. These marks are left out of the text for the customer.
+4. Correct the text under **Reply to the customer**.
+5. Enter your name and press **Approve reply**, or **Reject draft** with a note.
+
+Approved and rejected drafts appear under **Review history**. Making a new draft replaces one that was not reviewed.
+
+## Documents
+
+![Documents page with the sample documents](images/documents.png)
+
+**To add a document:** choose a PDF, TXT or Markdown file (up to 5 MB), enter a title, choose the type and category, and press **Upload and index**.
+
+**To update a document:** delete the old version and upload the new one.
+
+"Chunks" is the number of passages the document was split into. Scanned PDFs without real text cannot be read. Remove outdated policies: if two documents disagree, the AI cannot decide which one is right.
+
+## Search
+
+![Search results for "card declined"](images/search.png)
+
+Type a question or key words, choose filters if you like, and press **Search**. The best match is first. Search compares words, so use words that are likely to be in the document.
+
+## Evaluation
+
+This page asks the AI 15 fixed test questions and scores the answers. Use it after changing the AI model or the documents.
+
+1. Press **Run evaluation**. It asks the AI at least 15 times, which can take minutes and **may cost money**.
+2. Read the scores. They are the **overall average** of every question in every run. New runs are added by themselves.
+
+The questions belong to the sample documents, so the scores mean little without them. [Testing](12-testing.md#evaluating-answer-quality) explains each score.
+
+## Request traces
+
+![Request traces page showing one request step by step](images/traces.png)
+
+Shows what happened in each AI request: which passages were found, which model answered, how long it took and what went wrong. Filter by request, result or ticket number, then click a trace number. It contains no customer text.
+
+## Usage metrics
+
+![Usage metrics page](images/metrics.png)
+
+Shows the number of requests, errors, speed and tokens, and what the AI costs:
+
+- **API cost** shows the cost of input, output and both together, in US dollars.
+- **By provider** and **By model** let you compare use and cost.
+- **"Pricing unavailable"** means that no price is set for this model. [Set one](#ai-providers) to see the cost of new requests.
+
+**To predict a cost:** choose a model, enter the number of requests, and press **Predict**. The tokens are filled in with the average of past requests. Nothing is sent to the AI.
+
+These costs are calculated. The bill from your provider is the exact amount.
+
+## AI providers
+
+![AI providers page with the form to add a model](images/ai-providers.png)
+
+**To add a model**
+
+1. Press **Add New AI Provider**.
+2. **Model Name:** choose OpenAI, Gemini or Groq.
+3. **API Key:** paste the key from your account with that provider.
+4. **API Model:** type the model exactly as the provider writes it, for example `gemini-3.5-flash-lite`.
+5. Press **Save**. The connection is tested first. If it fails, you see the reason and can cancel or save anyway.
+
+The first working model is used at once.
+
+| Button | Effect |
+|---|---|
+| **Use this** | All AI requests now use this model |
+| **Use as backup** | Used when the main model fails |
+| **Test** | Checks that the key and model work |
+| **Change key** | Replaces the API key |
+| **Set price** | Sets the price of input and output tokens, from the provider's price page. Older costs do not change |
+| **Delete** | Removes the model. The one in use cannot be deleted |
+
+Changes here affect everyone who uses the application.
+
+If a message on screen is unclear, see [Troubleshooting](14-troubleshooting.md).

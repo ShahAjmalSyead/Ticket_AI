@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ticket analysis | AI Customer Support Tickets</title>
+  <link rel="stylesheet" href="css/app.css" />
+  <script type="module" src="js/layout.js"></script>
+  <script type="module" src="js/pages/analyze.js"></script>
+</head>
+<body>
+  <header id="sidebar"></header>
+
+  <main>
+    <div class="page-head">
+      <h1>Ticket analysis</h1>
+      <p>Let the AI classify a ticket: category, priority, sentiment, summary and whether a person should take over.</p>
+    </div>
+
+    <section>
+      <label style="margin-top:0">Ticket
+        <select id="ticket-select"></select>
+      </label>
+      <button id="analyze-btn" type="button" disabled>Analyze with AI</button>
+      <div id="page-message" class="message" role="status"></div>
+    </section>
+
+    <section id="ticket-section" hidden>
+      <h2 id="ticket-title"></h2>
+      <dl id="ticket-body"></dl>
+    </section>
+
+    <section id="analysis-section" hidden>
+      <h2>AI analysis</h2>
+      <p id="not-analyzed" class="muted">This ticket has not been analyzed yet.</p>
+      <dl id="analysis-body"></dl>
+      <p id="draft-warning" class="muted" hidden>The first draft is not checked against the knowledge base. For a reply with checked sources, use <a id="assist-link">Grounded replies</a>.</p>
+      <p id="analysis-trace" class="muted"></p>
+    </section>
+  </main>
+</body>
+</html>

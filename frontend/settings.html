@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI providers | AI Customer Support Tickets</title>
+  <link rel="stylesheet" href="css/app.css?v=2" />
+  <script type="module" src="js/layout.js?v=2"></script>
+  <script type="module" src="js/pages/settings.js?v=2"></script>
+</head>
+<body>
+  <header id="sidebar"></header>
+
+  <main>
+    <div class="page-head">
+      <h1>AI providers</h1>
+      <p>Choose which AI answers your tickets.</p>
+    </div>
+
+    <section>
+      <div class="section-head">
+        <h2>Your AI models</h2>
+        <button type="button" id="add-btn">Add New AI Provider</button>
+      </div>
+      <p class="muted" id="env-note" hidden>No AI model is in use here, so the AI settings in the .env file are used.</p>
+      <div id="page-message" class="message" role="status"></div>
+      <div id="model-list"></div>
+    </section>
+
+    <section id="add-section" hidden>
+      <h2 id="form-title">Add New AI Provider</h2>
+      <form id="add-form">
+        <label>Model Name
+          <select name="provider">
+            <option value="openai">OpenAI</option>
+            <option value="gemini">Gemini</option>
+            <option value="groq">Groq</option>
+          </select>
+        </label>
+        <label>API Key
+          <input name="api_key" type="password" maxlength="300" autocomplete="new-password" placeholder="Paste or type your API key" />
+        </label>
+        <label>API Model
+          <input name="model" required maxlength="100" autocomplete="off" />
+        </label>
+        <div class="actions">
+          <button type="submit" id="save-btn">Save</button>
+          <button type="button" class="secondary" id="cancel-btn">Cancel</button>
+        </div>
+      </form>
+      <div id="form-message" class="message" role="status"></div>
+    </section>
+
+    <section id="price-section" hidden>
+      <h2 id="price-title">Price</h2>
+      <p class="muted">Copy the prices from the provider's price page. They apply to new requests only: recorded costs do not change.</p>
+      <form id="price-form">
+        <div class="form-grid">
+          <label>Input price, USD per 1 million tokens
+            <input name="input_per_million" type="number" min="0" max="100000" step="any" required />
+          </label>
+          <label>Output price, USD per 1 million tokens
+            <input name="output_per_million" type="number" min="0" max="100000" step="any" required />
+          </label>
+        </div>
+        <div class="actions">
+          <button type="submit" id="price-save-btn">Save price</button>
+          <button type="button" class="danger" id="price-remove-btn">Remove price</button>
+          <button type="button" class="secondary" id="price-cancel-btn">Cancel</button>
+        </div>
+      </form>
+      <div id="price-message" class="message" role="status"></div>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Grounded replies | AI Customer Support Tickets</title>
+  <link rel="stylesheet" href="css/app.css" />
+  <script type="module" src="js/layout.js"></script>
+  <script type="module" src="js/pages/assist.js"></script>
+</head>
+<body>
+  <header id="sidebar"></header>
+
+  <main>
+    <div class="page-head">
+      <h1>Grounded replies</h1>
+      <p>Draft a reply from the knowledge base, check its sources, then approve or reject it. Nothing is sent to the customer automatically.</p>
+    </div>
+
+    <section>
+      <label style="margin-top:0">Ticket
+        <select id="ticket-select"></select>
+      </label>
+      <p id="ticket-description" class="reply" hidden></p>
+      <button id="assist-btn" type="button" disabled>Draft grounded reply</button>
+      <div id="assist-progress" class="reply" role="status" hidden></div>
+      <div id="page-message" class="message" role="status"></div>
+    </section>
+
+    <section id="draft-section" hidden></section>
+
+    <section id="history-section" hidden>
+      <h2>Review history</h2>
+      <div id="reply-history"></div>
+    </section>
+  </main>
+</body>
+</html>

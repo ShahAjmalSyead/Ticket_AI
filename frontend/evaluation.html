@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Evaluation | AI Customer Support Tickets</title>
+  <link rel="stylesheet" href="css/app.css?v=2" />
+  <script type="module" src="js/layout.js?v=2"></script>
+  <script type="module" src="js/pages/evaluation.js?v=2"></script>
+</head>
+<body>
+  <header id="sidebar"></header>
+
+  <main>
+    <div class="page-head">
+      <h1>Evaluation</h1>
+      <p>Measure how well the assistant finds sources and answers a fixed set of test questions.</p>
+    </div>
+
+    <section>
+      <p class="muted" style="margin-top:0">Each run calls the active AI provider at least once per question, so it can take a few minutes and costs money on a paid provider. Keep this page open until it finishes.</p>
+      <button id="run-btn" type="button">Run evaluation</button>
+      <div id="page-message" class="message" role="status"></div>
+    </section>
+
+    <section id="no-runs" hidden>
+      <p class="muted" style="margin:0">No results yet. Run the evaluation to see the scores.</p>
+    </section>
+
+    <div id="results" hidden>
+      <section>
+        <h2 id="run-title"></h2>
+        <div id="summary" class="tiles"></div>
+        <p class="muted">Context relevance, answer relevance, faithfulness and correctness measure word overlap, so an accurate answer in different words can score low.</p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

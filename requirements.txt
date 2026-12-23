@@ -5,5 +5,11 @@ psycopg[binary]
 pydantic-settings
 email-validator
 google-genai
+anthropic
 pytest
 httpx
+cryptography
+pypdf
+python-multipart
+redis
+fakeredis

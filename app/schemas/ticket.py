@@ -22,6 +22,10 @@ class TicketUpdate(BaseModel):
     status: TicketStatus | None = None
 
 
+class TicketEscalation(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+
+
 class TicketResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -36,6 +40,8 @@ class TicketResponse(BaseModel):
     sentiment: str | None
     summary: str | None
     requires_escalation: bool | None
-    suggested_response: str | None
+    suggested_response: str | None  # not checked against the knowledge base: see /assist for that
+    escalated_at: datetime | None
+    escalation_reason: str | None
     created_at: datetime
     updated_at: datetime
