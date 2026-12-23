@@ -54,6 +54,9 @@ class Trace:
     def span(self, name: str):
         """Time a step. Put details into the dict you are given. An exception marks the step as failed."""
         details: dict[str, Any] = {}
+        # Add the step to the list when it starts, so the list keeps the order the steps really ran in.
+        # Its timing is filled in when it ends.
+        self.spans.append(details)
         started = time.perf_counter()
         try:
             yield details
@@ -64,7 +67,7 @@ class Trace:
         finally:
             latency = round((time.perf_counter() - started) * 1000, 2)
             offset = round((started - self._started) * 1000, 2)
-            self.spans.append({"name": name, "started_ms": offset, "latency_ms": latency, **details})
+            details.update(name=name, started_ms=offset, latency_ms=latency)
 
     def chat(self, provider: AIProvider, messages: list[ChatMessage], tools: list[ToolSpec]) -> ProviderTurn:
         """Call the AI and record who answered, tokens, cost, and any failed tries before the answer."""
@@ -130,7 +133,7 @@ class Trace:
                 filters=result.filters,
             )
         # The retriever does both steps in one call, so the reranking time is moved to its own step.
-        retrieval = self.spans[-1]
+        retrieval = details
         retrieval["latency_ms"] = round(max(0.0, retrieval["latency_ms"] - result.rerank_ms), 2)
         passages = [
             {
