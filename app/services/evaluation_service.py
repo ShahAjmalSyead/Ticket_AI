@@ -210,7 +210,7 @@ def _summarize(results: list[dict]) -> dict:
             "precision_at_k": _mean([r["precision_at_k"] for r in results]),
             "recall_at_k": _mean([r["recall_at_k"] for r in results]),
             # Only where a document should be found: for the others, low relevance is the right result.
-            "context_relevance": _mean([r["context_relevance"] for r in results if r["expected_sources"]]),
+            "context_relevance": _mean([r.get("context_relevance") for r in results if r["expected_sources"]]),
         },
         "answers": {
             "answer_rate": _mean([1.0 if r["status"] == "answered" else 0.0 for r in scored]),
@@ -252,6 +252,24 @@ def stored_run(run: EvaluationRun) -> dict:
         "summary": run.summary,
         "results": run.results,
     }
+
+
+def average_runs(runs: list[EvaluationRun]) -> dict:
+    """The average over every question of every run.
+
+    Every question counts once, so a run where the AI mostly failed weighs less. Missing scores are skipped.
+    """
+    return {
+        "runs": len(runs),
+        "summary": _summarize([_comparable(result) for run in runs for result in run.results]),
+    }
+
+
+def _comparable(result: dict) -> dict:
+    """Older runs scored the fixed note of a declined question as an answer. Newer ones do not."""
+    if result["status"] == "insufficient_evidence":
+        return {**result, "relevance": None, "faithfulness": None, "correctness": None}
+    return result
 
 
 def write_reports(run: dict, reports_dir: Path = REPORTS_DIR) -> tuple[Path, Path]:

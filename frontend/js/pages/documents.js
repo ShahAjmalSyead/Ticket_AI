@@ -1,7 +1,7 @@
 import {
-  $, CATEGORIES, DOCUMENTS_API, DOCUMENT_TYPES, badge, clearMessage, esc, fillSelect, request,
+  $, CATEGORIES, DOCUMENTS_API, DOCUMENT_TYPES, ask, badge, clearMessage, esc, fillSelect, request,
   showMessage, whileBusy,
-} from "../common.js";
+} from "../common.js?v=2";
 
 async function loadDocuments() {
   try {
@@ -40,7 +40,7 @@ $("upload-form").addEventListener("submit", (e) => {
 $("document-rows").addEventListener("click", async (e) => {
   const button = e.target.closest("button[data-id]");
   if (!button) return;
-  if (!confirm(`Delete "${button.dataset.title}" and its chunks from the knowledge base?`)) return;
+  if (!await ask(`Delete "${button.dataset.title}" and its chunks from the knowledge base?`, "Delete", true)) return;
   clearMessage("page-message");
   try {
     await request("DELETE", `${DOCUMENTS_API}/${button.dataset.id}`);

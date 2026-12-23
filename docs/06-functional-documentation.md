@@ -246,7 +246,7 @@ A service whose API is unlike OpenAI's, Gemini's and Anthropic's needs a new cli
 | **Code** | `evaluation_service.py`, `text_metrics.py`, `app/api/evaluations.py` |
 | **API** | [Evaluation](07-api-documentation.md#evaluation) |
 
-A run makes at least one AI call per question, so it can cost money. The scores, labels and latest results are explained in [Testing](12-testing.md#evaluating-answer-quality).
+The page shows only the overall average of all runs and refreshes itself every 15 seconds. Single runs stay stored and can be read through the API. A run makes at least one AI call per question, so it can cost money. The scores, labels and latest results are explained in [Testing](12-testing.md#evaluating-answer-quality).
 
 ## 6.9 Traces and usage metrics
 

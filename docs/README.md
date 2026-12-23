@@ -24,7 +24,7 @@ Complete documentation of the **AI-Powered Customer Support Copilot**. For a sho
 | 4 | [Installation and setup](04-installation-and-setup.md) | From an empty computer to a running application |
 | 5 | [Project structure](05-project-structure.md) | Folders and files |
 | 6 | [Functional documentation](06-functional-documentation.md) | How each feature works |
-| 7 | [API documentation](07-api-documentation.md) | All 42 endpoints with examples |
+| 7 | [API documentation](07-api-documentation.md) | All 43 endpoints with examples |
 | 8 | [Database documentation](08-database-documentation.md) | Tables, relationships, ER diagram |
 | 9 | [Configuration](09-configuration.md) | All environment variables |
 | 10 | [User guide](10-user-guide.md) | Step-by-step use, with screenshots |

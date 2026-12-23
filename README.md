@@ -82,4 +82,4 @@ Open http://127.0.0.1:8000 for the application, or http://127.0.0.1:8000/docs fo
 pytest
 ```
 
-The 375 tests need no database and no API key, and make no paid AI calls.
+The 378 tests need no database and no API key, and make no paid AI calls.

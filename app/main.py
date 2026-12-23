@@ -82,4 +82,17 @@ app.include_router(observability_router)
 app.include_router(evaluations_router)
 
 # Serve the web page at "/". This is added last, so the /api routes are checked first.
-app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
+class FrontendFiles(StaticFiles):
+    """Makes the browser check for a newer file on every load.
+
+    Without this it may keep an old script after an update, and a page with mixed versions does not start.
+    Unchanged files are still not downloaded again (304).
+    """
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount("/", FrontendFiles(directory=FRONTEND_DIR, html=True), name="frontend")

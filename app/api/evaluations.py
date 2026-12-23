@@ -6,7 +6,7 @@ from app.api.tickets import get_grounded_assist
 from app.core.database import get_db
 from app.core.exceptions import EmptyKnowledgeBaseError
 from app.repositories.trace_repository import EvaluationRepository
-from app.services.evaluation_service import DEFAULT_DATASET, run_and_store, stored_run
+from app.services.evaluation_service import DEFAULT_DATASET, average_runs, run_and_store, stored_run
 from app.services.grounded_assist_service import GroundedAssistService
 
 router = APIRouter(prefix="/api/evaluations", tags=["evaluations"])
@@ -33,6 +33,12 @@ def list_runs(db: Session = Depends(get_db)):
     """Every stored run with its summary, newest first. Per-question results are in /runs/{run_id}."""
     runs = [stored_run(run) for run in EvaluationRepository(db).list()]
     return [{key: value for key, value in run.items() if key != "results"} for run in runs]
+
+
+@router.get("/average")
+def get_average(db: Session = Depends(get_db)):
+    """The average over every question of every stored run. Failed questions have no answer scores."""
+    return average_runs(EvaluationRepository(db).list())
 
 
 @router.get("/runs/{run_id}")

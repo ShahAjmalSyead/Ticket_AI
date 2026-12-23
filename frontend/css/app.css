@@ -53,6 +53,11 @@ button:disabled { background: #718096; cursor: wait; }
 .actions label, .actions button, .actions .button { margin-top: 0; }
 .actions select { width: auto; display: block; }
 
+dialog { width: min(440px, calc(100vw - 32px)); border: none; border-radius: 8px; padding: 20px; color: var(--text); box-shadow: 0 8px 30px rgba(0,0,0,0.3); }
+dialog::backdrop { background: rgba(0,0,0,0.4); }
+dialog p { margin: 0; font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+dialog .actions { justify-content: flex-end; }
+
 /* ---- Tables, lists and text ---- */
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }

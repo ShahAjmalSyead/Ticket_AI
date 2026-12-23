@@ -1,7 +1,7 @@
 import {
-  $, CONFIGS_API, NO_PRICE, PRICING_API, PROVIDERS_API, badge, clearMessage, esc, findPrice, priceText, request, showMessage,
+  $, CONFIGS_API, NO_PRICE, PRICING_API, PROVIDERS_API, ask, badge, clearMessage, esc, findPrice, priceText, request, showMessage,
   whileBusy,
-} from "../common.js";
+} from "../common.js?v=2";
 
 const FALLBACK_API = "/api/llm/fallback";
 const EXAMPLES = { openai: "gpt-6.2-sol", gemini: "gemini-3.5-flash-lite", groq: "openai/gpt-oss-120b" };
@@ -75,7 +75,7 @@ const actions = {
   key: (m) => openForm(m),
   price: (m) => openPrice(m),
   delete: async (m) => {
-    if (!confirm(`Delete ${label(m)} and its saved API key?`)) return;
+    if (!await ask(`Delete ${label(m)} and its saved API key?`, "Delete", true)) return;
     await request("DELETE", `${CONFIGS_API}/${m.id}`);
     // A provider the user added holds the key itself, so it goes with its last model.
     const provider = providers.find(p => p.slug === m.provider);
@@ -167,7 +167,7 @@ async function tryConnection(body) {
     await test(body);
     return { works: true };
   } catch (err) {
-    if (confirm(`The connection test failed: ${err.message}\n\nSave it anyway?`)) return { works: false };
+    if (await ask(`The connection test failed: ${err.message}\n\nSave it anyway?`, "Save anyway")) return { works: false };
     showMessage("form-message", `Not saved. ${err.message}`, "error");
     return null;
   }

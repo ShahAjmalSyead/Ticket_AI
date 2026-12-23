@@ -5,10 +5,11 @@ import pytest
 
 from app.api.tickets import get_ai_provider
 from app.integrations.base import AIProvider, ProviderTurn
+from app.core.database import get_db
 from app.main import app
 from app.models.trace import EvaluationRun
 from app.repositories.knowledge_repository import KnowledgeRepository
-from app.repositories.trace_repository import TraceRepository
+from app.repositories.trace_repository import EvaluationRepository, TraceRepository
 from app.services.embeddings import LocalHashingEmbedder
 from app.services.evaluation_service import (
     DEFAULT_DATASET,
@@ -205,3 +206,30 @@ def test_a_grounded_reply_scores_as_good_when_it_matches_the_reference(seeded):
     assert results[0]["retrieved_sources"][0] == "troubleshooting_payments.md"
     assert results[0]["status"] == "answered"
     assert results[0]["label"] == "good"
+
+
+def test_the_average_covers_every_run_and_leaves_failures_out(client):
+    def result(id, label, status="answered", **scores):
+        names = ("precision_at_k", "recall_at_k", "relevance", "faithfulness", "correctness")
+        return {
+            "id": id, "question": f"{id}?", "expected_outcome": "answer", "expected_sources": ["a.md"],
+            "status": status, "label": label, **dict.fromkeys(names), **scores,
+        }
+
+    empty = client.get("/api/evaluations/average").json()
+    assert (empty["runs"], empty["summary"]["answers"]["faithfulness"]) == (0, None)
+
+    db = next(app.dependency_overrides[get_db]())
+    repo = EvaluationRepository(db)
+    # The oldest run has no context relevance, and scored a declined question as if it were an answer.
+    repo.add("v1", {}, [result("one", "good", faithfulness=0.4), result("two", "missed_answer", "insufficient_evidence", faithfulness=0.0)])
+    repo.add("v2", {}, [result("one", "good", faithfulness=0.8, context_relevance=0.5), result("two", "failed", "failed")])
+    repo.add("v2", {}, [result("one", "failed", "failed"), result("two", "good", faithfulness=0.9)])
+
+    average = client.get("/api/evaluations/average").json()
+
+    assert average["runs"] == 3
+    assert average["summary"]["cases"] == 6 and average["summary"]["failed"] == 2
+    assert average["summary"]["answers"]["faithfulness"] == pytest.approx(0.7)  # (0.4 + 0.8 + 0.9) / 3
+    assert average["summary"]["answers"]["answer_rate"] == pytest.approx(0.75)
+    assert average["summary"]["retrieval"]["context_relevance"] == 0.5  # missing scores are skipped, not 0

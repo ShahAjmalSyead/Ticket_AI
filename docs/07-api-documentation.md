@@ -108,6 +108,7 @@ Validation errors have a list. The rejected value is left out on purpose, becaus
 | GET | [`/api/llm/prompts`](#get-apillmprompts) | Prompt versions |
 | POST | [`/api/evaluations/run`](#post-apievaluationsrun) | Run the evaluation |
 | GET | [`/api/evaluations/runs`](#get-apievaluationsruns) | List runs |
+| GET | [`/api/evaluations/average`](#get-apievaluationsaverage) | Average of all runs |
 | GET | [`/api/evaluations/runs/{run_id}`](#get-apievaluationsrunsrun_id) | Get one run |
 
 ## Tickets
@@ -1032,6 +1033,15 @@ Runs all test questions and stores the result. **Rate limited.** No request body
 ### GET /api/evaluations/runs
 
 **Response `200`:** all stored runs, newest first, without `results`.
+
+### GET /api/evaluations/average
+
+The average over all stored runs. **Response `200`:**
+
+| Field | Meaning |
+|---|---|
+| `runs` | Number of runs |
+| `summary` | The same fields as in a run, over all questions of all runs |
 
 ### GET /api/evaluations/runs/{run_id}
 

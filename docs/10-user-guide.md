@@ -103,8 +103,7 @@ Type a question or key words, choose filters if you like, and press **Search**. 
 This page asks the AI 15 fixed test questions and scores the answers. Use it after changing the AI model or the documents.
 
 1. Press **Run evaluation**. It asks the AI at least 15 times, which can take minutes and **may cost money**.
-2. Read the scores and the result of each question.
-3. Choose an older run under **Past runs** to compare.
+2. Read the scores. They are the **overall average** of every question in every run. New runs are added by themselves.
 
 The questions belong to the sample documents, so the scores mean little without them. [Testing](12-testing.md#evaluating-answer-quality) explains each score.
 

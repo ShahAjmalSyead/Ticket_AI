@@ -1,22 +1,11 @@
 import {
-  $, ASSIST_STATUS, EVALUATIONS_API, badge, clearMessage, dateTime, esc, percent, request, showMessage, tiles,
-  traceLink, whileBusy,
-} from "../common.js";
+  $, EVALUATIONS_API, ask, percent, request, showMessage, tiles, whileBusy,
+} from "../common.js?v=2";
 
-const LABELS = {
-  good: ["Good", "good"],
-  correct_abstention: ["Correctly declined", "good"],
-  correct_escalation: ["Correctly escalated", "good"],
-  weak_retrieval: ["Weak retrieval", "warn"],
-  missed_answer: ["Missed answer", "warn"],
-  blocked_unsupported: ["Unsupported, sent to review", "good"],
-  unsupported_answer: ["Unsupported answer", "bad"],
-  failed: ["Failed, not scored", "bad"],
-};
+const REFRESH_MS = 15000;
 
-function render(run) {
-  const { cases, retrieval, answers, safety } = run.summary;
-  $("run-title").textContent = `Run #${run.run_id}: ${run.dataset}`;
+function renderSummary(summary) {
+  const { cases, retrieval, answers, safety } = summary;
   $("summary").innerHTML = tiles([
     ["Questions", cases],
     [`Precision (top ${retrieval.k})`, percent(retrieval.precision_at_k)],
@@ -29,69 +18,47 @@ function render(run) {
     ["Correctly declined", percent(safety.abstention_accuracy)],
     ["Correctly escalated", percent(safety.escalation_accuracy)],
     ["Unsupported answers", safety.unsupported_answers],
-    ["Failed, not scored", run.summary.failed ?? 0],  // runs saved before failures were counted
+    ["Failed, not scored", summary.failed],
   ]);
-  $("case-rows").innerHTML = run.results.map(r => `
-    <tr>
-      <td>
-        <details>
-          <summary>${esc(r.question)}</summary>
-          <div class="excerpt">Expected source: ${esc(r.expected_sources.join(", ") || "none")}
-Sources found: ${esc(r.retrieved_sources.join(", ") || "none")}
-Reply (start): ${esc(r.reply_preview || r.error || "declined, no answer offered")}</div>
-          ${r.trace_id ? traceLink(r.trace_id) : ""}
-        </details>
-      </td>
-      <td>${esc(r.expected_outcome)}</td>
-      <td>${r.status === "failed" ? badge("No answer", "bad") : badge(...(ASSIST_STATUS[r.status] || [r.status]))}</td>
-      <td>${esc(percent(r.precision_at_k))}</td>
-      <td>${esc(percent(r.recall_at_k))}</td>
-      <td>${esc(percent(r.context_relevance))}</td>
-      <td>${esc(percent(r.relevance))}</td>
-      <td>${esc(percent(r.faithfulness))}</td>
-      <td>${esc(percent(r.correctness))}</td>
-      <td>${badge(...(LABELS[r.label] || [r.label]))}</td>
-    </tr>`).join("");
+}
+
+function renderAverage(average) {
+  $("run-title").textContent = "Overall average";
+  renderSummary(average.summary);
   $("results").hidden = false;
 }
 
-async function showRun(id) {
-  clearMessage("page-message");
+async function load() {
+  let average;
   try {
-    const run = await request("GET", `${EVALUATIONS_API}/runs/${id}`);
-    if ($("run-select").value === String(id)) render(run);  // another run was chosen meanwhile
+    average = await request("GET", `${EVALUATIONS_API}/average`);
   } catch (err) {
-    showMessage("page-message", err.message, "error");
+    if (err.message !== "Not Found") throw err;
+    throw new Error("The server is running an older version of the app. Stop it, start it again, then reload this page.");
   }
+  $("no-runs").hidden = average.runs > 0;
+  if (average.runs) renderAverage(average);
 }
 
-// Fills the list of past runs and shows the newest one.
-async function loadRuns() {
-  const runs = await request("GET", `${EVALUATIONS_API}/runs`);
-  $("no-runs").hidden = runs.length > 0;
-  $("run-picker").hidden = runs.length === 0;
-  if (!runs.length) return;
-  $("run-select").innerHTML = runs.map(r =>
-    `<option value="${r.run_id}">Run #${r.run_id}, ${esc(dateTime(r.created_at))} (${esc(r.dataset)})</option>`).join("");
-  await showRun(runs[0].run_id);
-}
-
-$("run-select").addEventListener("change", (e) => showRun(e.target.value));
-
-$("run-btn").addEventListener("click", (e) => {
-  if (!confirm("Run the evaluation now? It calls the active AI provider for every question.")) return;
-  clearMessage("page-message");
+$("run-btn").addEventListener("click", async (e) => {
+  if (!await ask("Run the evaluation now? It calls the active AI provider for every question.", "Run")) return;
+  showMessage("page-message", "The evaluation is running. This can take a few minutes.", "warn");
   whileBusy(e.target, async () => {
     try {
       const run = await request("POST", `${EVALUATIONS_API}/run`);
-      await loadRuns();
+      await load();
       const { failed, cases } = run.summary;
-      if (failed) showMessage("page-message", `Run #${run.run_id} was saved, but the AI failed on ${failed} of ${cases} questions. They are not scored. Open a failed question to see why.`, "error");
-      else showMessage("page-message", `Run #${run.run_id} finished and was saved.`, "ok");
+      if (failed) showMessage("page-message", `The run was added to the average, but the AI failed on ${failed} of ${cases} questions. They are not scored. The page Request traces shows why.`, "error");
+      else showMessage("page-message", "The run finished and was added to the average.", "ok");
     } catch (err) {
       showMessage("page-message", err.message, "error");
     }
   });
 });
 
-loadRuns().catch(err => showMessage("page-message", err.message, "error"));
+load().catch(err => showMessage("page-message", err.message, "error"));
+
+// Shows evaluations that were run elsewhere. A failed check is ignored: the next one tries again.
+const refresh = () => { if (!document.hidden) load().catch(() => {}); };
+setInterval(refresh, REFRESH_MS);
+document.addEventListener("visibilitychange", refresh);

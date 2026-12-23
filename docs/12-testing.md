@@ -7,7 +7,7 @@ There are two kinds of checks: **automated tests** show that the code works, and
 ## Automated tests
 
 - **Framework:** pytest, with FastAPI's test client.
-- **Size:** 375 tests in 27 files. All pass.
+- **Size:** 378 tests in 27 files. All pass.
 - **No setup needed:** tests use an in-memory SQLite database, fake AI providers and `fakeredis`. They never touch your database and make no paid AI calls.
 
 ### Run the tests
@@ -83,6 +83,8 @@ The evaluation asks 15 questions about the [sample documents](04-installation-an
 | `python -m evaluation.examples` | Shows what good and bad results look like, using prepared answers. Writes `evaluation/reports/examples.md` | None |
 
 The first can also be started on the **Evaluation** page, or with `POST /api/evaluations/run`. Those store the run but write no report files.
+
+The page shows the average of all stored runs. Every question of every run counts once, and questions where the AI failed are left out of the answer scores. A run made without the sample documents lowers the average too.
 
 ### Scores
 

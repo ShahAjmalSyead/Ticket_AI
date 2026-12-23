@@ -110,6 +110,26 @@ export async function whileBusy(button, work) {
   }
 }
 
+// Asks before something that costs money or cannot be undone. Resolves to true or false.
+// The browser's own confirm() is not used: embedded browsers block it, and the button then seems dead.
+export function ask(question, action, danger = false) {
+  const dialog = document.createElement("dialog");
+  dialog.innerHTML = `
+    <form method="dialog">
+      <p>${esc(question)}</p>
+      <div class="actions">
+        <button class="secondary" value="no">Cancel</button>
+        <button class="${danger ? "danger" : ""}" value="yes">${esc(action)}</button>
+      </div>
+    </form>`;
+  document.body.append(dialog);
+  dialog.showModal();
+  return new Promise(resolve => dialog.addEventListener("close", () => {
+    dialog.remove();
+    resolve(dialog.returnValue === "yes");  // the Escape key closes it without a value
+  }));
+}
+
 export function fillSelect(select, values, anyLabel) {
   const any = anyLabel ? `<option value="">${esc(anyLabel)}</option>` : "";
   select.innerHTML = any + values.map(v => `<option>${esc(v)}</option>`).join("");

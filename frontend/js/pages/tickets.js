@@ -1,7 +1,7 @@
 import {
-  $, TICKETS_API, badge, clearMessage, dateTime, definitionList, esc, formData, request, setTicketInUrl,
+  $, TICKETS_API, ask, badge, clearMessage, dateTime, definitionList, esc, formData, request, setTicketInUrl,
   showMessage, ticketFromUrl, whileBusy, yesNo,
-} from "../common.js";
+} from "../common.js?v=2";
 
 let selectedId = null;
 
@@ -127,7 +127,7 @@ $("save-status-btn").addEventListener("click", (e) => whileBusy(e.target, async 
 
 $("delete-btn").addEventListener("click", async () => {
   const id = selectedId;
-  if (!confirm(`Delete ticket #${id}? This cannot be undone.`)) return;
+  if (!await ask(`Delete ticket #${id}? This cannot be undone.`, "Delete", true)) return;
   try {
     await request("DELETE", `${TICKETS_API}/${id}`);
     closeDetails();
