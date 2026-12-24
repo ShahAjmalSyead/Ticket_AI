@@ -1,5 +1,6 @@
 from sqlalchemy.orm import Session
 
+from app.models.note import TicketNote
 from app.models.reply import ReplyDraft
 from app.models.ticket import Ticket
 
@@ -34,5 +35,6 @@ class TicketRepository:
 
     def delete(self, ticket: Ticket) -> None:
         self.db.query(ReplyDraft).filter_by(ticket_id=ticket.id).delete()
+        self.db.query(TicketNote).filter_by(ticket_id=ticket.id).delete()
         self.db.delete(ticket)
         self.db.commit()

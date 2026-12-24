@@ -16,6 +16,7 @@ from app.api.observability import router as observability_router
 from app.api.pricing import router as pricing_router
 from app.api.replies import router as replies_router
 from app.api.tickets import router as tickets_router
+from app.api.notes import router as notes_router
 from app.api.workflows import router as workflows_router
 from app.core.database import engine
 from app.core.exceptions import RateLimitExceededError
@@ -27,6 +28,7 @@ from app.models import reply as _reply_model  # noqa: F401  (registers the reply
 from app.models import ticket as _ticket_model  # noqa: F401  (registers the Ticket table)
 from app.models import user as _user_model  # noqa: F401  (registers the users table)
 from app.models import workflow as _workflow_model  # noqa: F401  (registers the workflow runs table)
+from app.models import note as _note_model  # noqa: F401  (registers the internal notes table)
 from app.models import trace as _trace_model  # noqa: F401  (registers trace and evaluation tables)
 
 # The web page lives in the project's "frontend" folder, next to "app".
@@ -80,6 +82,7 @@ async def rate_limit_handler(request: Request, exc: RateLimitExceededError):
 app.include_router(auth_router)
 app.include_router(tickets_router)
 app.include_router(workflows_router)
+app.include_router(notes_router)
 app.include_router(replies_router)
 app.include_router(llm_config_router)
 app.include_router(pricing_router)
