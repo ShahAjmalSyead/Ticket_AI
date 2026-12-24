@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign in | AI Customer Support Tickets</title>
+  <link rel="stylesheet" href="css/app.css" />
+  <script type="module" src="js/pages/login.js"></script>
+</head>
+<body>
+  <main>
+    <div class="page-head">
+      <h1>AI Customer Support Tickets</h1>
+      <p>Sign in to continue. Customers can create an account; support staff are added by an administrator.</p>
+    </div>
+
+    <section class="narrow">
+      <h2>Sign in</h2>
+      <form id="sign-in-form">
+        <label>Email
+          <input name="email" type="email" required autocomplete="username" />
+        </label>
+        <label>Password
+          <input name="password" type="password" required autocomplete="current-password" />
+        </label>
+        <button type="submit" id="sign-in-btn">Sign in</button>
+      </form>
+      <div id="sign-in-message" class="message" role="status"></div>
+    </section>
+
+    <section class="narrow">
+      <h2>New customer? Create an account</h2>
+      <form id="sign-up-form">
+        <label>Full name
+          <input name="full_name" required maxlength="100" autocomplete="name" />
+        </label>
+        <label>Email
+          <input name="email" type="email" required autocomplete="email" />
+        </label>
+        <label>Password (at least 8 characters)
+          <input name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password" />
+        </label>
+        <button type="submit" id="sign-up-btn">Create account</button>
+      </form>
+      <div id="sign-up-message" class="message" role="status"></div>
+    </section>
+  </main>
+</body>
+</html>

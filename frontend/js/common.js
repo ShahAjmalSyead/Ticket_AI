@@ -56,9 +56,46 @@ function errorText(data, status) {
   return data.detail || `Request failed with status ${status}`;
 }
 
+// The signed-in user: { token, role, name }, kept in this browser until sign-out or expiry.
+const SESSION_KEY = "support_session";
+
+export function session() {
+  try {
+    return JSON.parse(localStorage.getItem(SESSION_KEY)) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSession(data) {
+  localStorage.setItem(SESSION_KEY, JSON.stringify(data));
+}
+
+export function isStaff() {
+  return ["support_agent", "admin"].includes(session()?.role);
+}
+
+export function signOut() {
+  localStorage.removeItem(SESSION_KEY);
+  location.href = "login.html";
+}
+
+function withSignIn(headers) {
+  const current = session();
+  if (current) headers.Authorization = `Bearer ${current.token}`;
+  return headers;
+}
+
+// A sign-in that has expired or was refused sends the user back to the sign-in page.
+function endExpiredSession(res) {
+  if (res.status !== 401) return;
+  localStorage.removeItem(SESSION_KEY);
+  if (!location.pathname.endsWith("login.html")) location.href = "login.html";
+}
+
 // Sends JSON, or multipart form data when the body is a FormData (file uploads).
 export async function request(method, url, body) {
-  const options = { method, headers: {} };
+  const options = { method, headers: withSignIn({}) };
   if (body instanceof FormData) {
     options.body = body;
   } else if (body !== undefined) {
@@ -66,6 +103,7 @@ export async function request(method, url, body) {
     options.body = JSON.stringify(body);
   }
   const res = await fetch(url, options);
+  endExpiredSession(res);
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(errorText(data, res.status));
@@ -75,8 +113,11 @@ export async function request(method, url, body) {
 // Sends JSON and calls onEvent(name, data) for every server-sent event as it arrives.
 export async function requestStream(url, body, onEvent) {
   const res = await fetch(url, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    method: "POST",
+    headers: withSignIn({ "Content-Type": "application/json" }),
+    body: JSON.stringify(body),
   });
+  endExpiredSession(res);
   if (!res.ok) throw new Error(errorText(await res.json().catch(() => ({})), res.status));
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";

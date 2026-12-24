@@ -24,6 +24,7 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     role: Role
+    full_name: str
 
 
 class UserResponse(BaseModel):

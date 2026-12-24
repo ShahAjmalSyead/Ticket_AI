@@ -20,6 +20,9 @@ def test_api_still_works_with_frontend_mounted(client, sample_ticket):
 
 
 PAGES = sorted(path.name for path in FRONTEND_DIR.glob("*.html"))
+# The sign-in page is shown before anyone is signed in, so it has no navigation bar.
+PUBLIC_PAGES = {"login.html"}
+SIGNED_IN_PAGES = [page for page in PAGES if page not in PUBLIC_PAGES]
 
 
 @pytest.mark.parametrize("page", PAGES)
@@ -27,16 +30,17 @@ def test_every_page_and_its_files_are_served(client, page):
     response = client.get(f"/{page}")
 
     assert response.status_code == 200
-    linked = re.findall(r'(?:href|src)="([^"]+)"', response.text)
-    assert {"css/app.css", "js/layout.js"} <= {path.split("?")[0] for path in linked}
+    linked = {path.split("?")[0] for path in re.findall(r'(?:href|src)="([^"]+)"', response.text)}
+    assert "css/app.css" in linked
+    assert ("js/layout.js" in linked) == (page not in PUBLIC_PAGES)
     for path in linked:
         assert client.get(f"/{path}").status_code == 200, path
 
 
-def test_every_page_is_in_the_navigation_once():
+def test_every_signed_in_page_is_in_the_navigation_once():
     navigation = (FRONTEND_DIR / "js" / "layout.js").read_text(encoding="utf-8")
 
-    assert sorted(re.findall(r'\["([\w-]+\.html)"', navigation)) == PAGES
+    assert sorted(re.findall(r'\["([\w-]+\.html)"', navigation)) == SIGNED_IN_PAGES
 
 
 def test_scripts_have_a_javascript_type(client):

@@ -24,7 +24,7 @@ def login(data: LoginRequest, service: AuthService = Depends(get_auth_service)):
         user = service.authenticate(data.email, data.password)
     except InvalidCredentialsError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Wrong email or password")
-    return TokenResponse(access_token=service.issue_token(user), role=user.role)
+    return TokenResponse(access_token=service.issue_token(user), role=user.role, full_name=user.full_name)
 
 
 @router.get("/me", response_model=UserResponse)
