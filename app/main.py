@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.api.auth import router as auth_router
 from app.api.evaluations import router as evaluations_router
 from app.api.knowledge import router as knowledge_router
 from app.api.llm_config import router as llm_config_router
@@ -23,6 +24,7 @@ from app.models import llm_config as _llm_config_model  # noqa: F401  (registers
 from app.models import pricing as _pricing_model  # noqa: F401  (registers the model prices table)
 from app.models import reply as _reply_model  # noqa: F401  (registers the reply drafts table)
 from app.models import ticket as _ticket_model  # noqa: F401  (registers the Ticket table)
+from app.models import user as _user_model  # noqa: F401  (registers the users table)
 from app.models import trace as _trace_model  # noqa: F401  (registers trace and evaluation tables)
 
 # The web page lives in the project's "frontend" folder, next to "app".
@@ -73,6 +75,7 @@ async def rate_limit_handler(request: Request, exc: RateLimitExceededError):
     )
 
 
+app.include_router(auth_router)
 app.include_router(tickets_router)
 app.include_router(replies_router)
 app.include_router(llm_config_router)

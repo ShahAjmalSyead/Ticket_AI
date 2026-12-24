@@ -16,10 +16,12 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from app.api.dependencies import get_cache_dependency, get_rate_limiter  # noqa: E402
+from app.api.access import get_current_user  # noqa: E402
 from app.api.tickets import get_ai_provider  # noqa: E402
 from app.core.database import Base, get_db  # noqa: E402
 from app.integrations.base import AIProvider, ProviderTurn, TicketAnalysis  # noqa: E402
 from app.main import app  # noqa: E402
+from app.models.user import Role, User  # noqa: E402
 from app.services.cache import MemoryCache  # noqa: E402
 from app.services.rate_limit import SlidingWindowRateLimiter  # noqa: E402
 
@@ -59,8 +61,7 @@ def fake_ai() -> FakeProvider:
     return FakeProvider()
 
 
-@pytest.fixture
-def client(fake_ai):
+def _install_overrides(fake_ai):
     Base.metadata.create_all(bind=test_engine)
 
     def override_get_db():
@@ -75,6 +76,26 @@ def client(fake_ai):
     # A fresh cache and a high limit for every test, so tests never share state.
     app.dependency_overrides[get_cache_dependency] = lambda: MemoryCache()
     app.dependency_overrides[get_rate_limiter] = lambda: SlidingWindowRateLimiter(limit=10_000)
+
+
+@pytest.fixture
+def client(fake_ai):
+    """A client that is already signed in as an admin. Most tests use it, so they can focus on tickets."""
+    _install_overrides(fake_ai)
+    app.dependency_overrides[get_current_user] = lambda: User(
+        id=1, email="admin@test.local", full_name="Test Admin", role=Role.ADMIN, is_active=True
+    )
+
+    yield TestClient(app)
+
+    app.dependency_overrides.clear()
+    Base.metadata.drop_all(bind=test_engine)
+
+
+@pytest.fixture
+def open_client(fake_ai):
+    """A client that is NOT signed in. Used to test sign-in and access rules."""
+    _install_overrides(fake_ai)
 
     yield TestClient(app)
 

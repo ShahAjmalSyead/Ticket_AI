@@ -16,8 +16,10 @@ class TicketRepository:
         self.db.refresh(ticket)
         return ticket
 
-    def get_all(self, escalated: bool | None = None) -> list[Ticket]:
+    def get_all(self, escalated: bool | None = None, owner_id: int | None = None) -> list[Ticket]:
         query = self.db.query(Ticket)
+        if owner_id is not None:
+            query = query.filter(Ticket.owner_id == owner_id)
         if escalated is not None:
             query = query.filter(Ticket.escalated_at.is_not(None) if escalated else Ticket.escalated_at.is_(None))
         return query.order_by(Ticket.id).all()

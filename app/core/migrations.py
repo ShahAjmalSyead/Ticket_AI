@@ -24,7 +24,13 @@ def init_database(engine: Engine) -> None:
         },
     )
     _add_columns(
-        engine, "tickets", {"escalated_at": "TIMESTAMP WITH TIME ZONE", "escalation_reason": "VARCHAR(500)"}
+        engine,
+        "tickets",
+        {
+            "escalated_at": "TIMESTAMP WITH TIME ZONE",
+            "escalation_reason": "VARCHAR(500)",
+            "owner_id": "INTEGER",
+        },
     )
 
 

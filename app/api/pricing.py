@@ -1,4 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+
+from app.api.access import require_staff
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -9,7 +11,7 @@ from app.repositories.pricing_repository import PricingRepository
 from app.schemas.pricing import CostPrediction, ModelPriceResponse, ModelPriceSave
 from app.services.pricing import calculate_cost, find_price, load_pricing, parse_pricing
 
-router = APIRouter(prefix="/api/llm/pricing", tags=["pricing"])
+router = APIRouter(prefix="/api/llm/pricing", tags=["pricing"], dependencies=[Depends(require_staff)])
 
 
 @router.get("", response_model=list[ModelPriceResponse])

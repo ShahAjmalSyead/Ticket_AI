@@ -26,6 +26,21 @@ class TicketEscalation(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
 
 
+class CustomerTicketResponse(BaseModel):
+    """What a customer may see of their own ticket. AI analysis and escalation stay internal."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    customer_name: str
+    customer_email: str
+    subject: str
+    description: str
+    status: TicketStatus
+    created_at: datetime
+    updated_at: datetime
+
+
 class TicketResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

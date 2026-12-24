@@ -1,3 +1,11 @@
+class EmailAlreadyRegisteredError(Exception):
+    """Raised when someone signs up with an email address that already has an account."""
+
+
+class InvalidCredentialsError(Exception):
+    """Raised for a wrong email or password. The message never says which one was wrong."""
+
+
 class TicketNotFoundError(Exception):
     """Raised when a ticket ID does not exist in the database."""
 

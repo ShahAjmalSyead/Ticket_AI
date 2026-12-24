@@ -10,15 +10,18 @@ class TicketService:
     def __init__(self, repo: TicketRepository):
         self.repo = repo
 
-    def create_ticket(self, data: TicketCreate) -> Ticket:
-        return self.repo.add(Ticket(**data.model_dump()))
+    def create_ticket(self, data: TicketCreate, owner_id: int | None = None) -> Ticket:
+        return self.repo.add(Ticket(**data.model_dump(), owner_id=owner_id))
 
-    def list_tickets(self, escalated: bool | None = None) -> list[Ticket]:
-        return self.repo.get_all(escalated)
+    def list_tickets(self, escalated: bool | None = None, owner_id: int | None = None) -> list[Ticket]:
+        """Every ticket, or only the ones owned by owner_id (for customers)."""
+        return self.repo.get_all(escalated, owner_id)
 
-    def get_ticket(self, ticket_id: int) -> Ticket:
+    def get_ticket(self, ticket_id: int, owner_id: int | None = None) -> Ticket:
+        """A ticket by ID. With owner_id, a ticket owned by someone else counts as not found,
+        so a customer cannot learn which ticket IDs exist."""
         ticket = self.repo.get_by_id(ticket_id)
-        if ticket is None:
+        if ticket is None or (owner_id is not None and ticket.owner_id != owner_id):
             raise TicketNotFoundError(ticket_id)
         return ticket
 

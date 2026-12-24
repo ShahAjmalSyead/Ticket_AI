@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.api.access import require_staff
 from app.api.dependencies import enforce_rate_limit
 from app.api.tickets import get_grounded_assist
 from app.core.database import get_db
@@ -9,7 +10,7 @@ from app.repositories.trace_repository import EvaluationRepository
 from app.services.evaluation_service import DEFAULT_DATASET, average_runs, run_and_store, stored_run
 from app.services.grounded_assist_service import GroundedAssistService
 
-router = APIRouter(prefix="/api/evaluations", tags=["evaluations"])
+router = APIRouter(prefix="/api/evaluations", tags=["evaluations"], dependencies=[Depends(require_staff)])
 
 
 @router.post("/run", dependencies=[Depends(enforce_rate_limit)])

@@ -1,4 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
+
+from app.api.access import require_staff
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -7,7 +9,7 @@ from app.schemas.trace import PromptVersion, TraceDetail, TraceSummary
 from app.services.metrics_service import summarize_traces
 from app.services.prompts import ACTIVE_VERSIONS, PROMPTS, get_prompt
 
-router = APIRouter(prefix="/api/llm", tags=["llm"])
+router = APIRouter(prefix="/api/llm", tags=["llm"], dependencies=[Depends(require_staff)])
 
 
 @router.get("/metrics")

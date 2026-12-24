@@ -14,6 +14,11 @@ class Settings(BaseSettings):
     # Key used to encrypt saved API keys. Keep a backup: lose it and saved keys are unreadable.
     encryption_key: str = ""
 
+    # Signs the sign-in tokens. Leave it empty in development: a random one is made at each start,
+    # so everyone has to sign in again after a restart. Set it in .env to keep sessions across restarts.
+    secret_key: str = ""
+    access_token_hours: int = 12
+
     # Reliability: how long to wait for a provider, how often to retry it, and which
     # provider to switch to when it keeps failing ("" means no fallback).
     llm_timeout_seconds: float = 30.0
@@ -42,3 +47,11 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+if not settings.secret_key:
+    # No key set: use a random one for this run only. Sign-in tokens stop working after a restart.
+    import logging
+    import secrets
+
+    settings.secret_key = secrets.token_urlsafe(32)
+    logging.getLogger(__name__).warning("SECRET_KEY is not set; sign-in tokens reset on every restart")

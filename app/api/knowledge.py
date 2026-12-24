@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
+from app.api.access import require_staff
 from app.api.dependencies import enforce_rate_limit, get_cache_dependency, get_embedder
 from app.core.config import settings
 from app.core.database import get_db
@@ -18,7 +19,7 @@ from app.services.embeddings import Embedder
 from app.services.knowledge_service import MAX_UPLOAD_BYTES, KnowledgeService
 from app.services.retrieval import HybridRetriever
 
-router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
+router = APIRouter(prefix="/api/knowledge", tags=["knowledge"], dependencies=[Depends(require_staff)])
 
 
 def get_knowledge_service(

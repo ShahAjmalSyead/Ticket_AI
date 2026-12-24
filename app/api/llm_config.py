@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
+from app.api.access import require_admin
 from app.api.dependencies import enforce_rate_limit
 from app.core.config import settings
 from app.core.database import get_db
@@ -31,7 +32,7 @@ from app.services.llm_config_service import LLMConfigService
 from app.services.pricing import load_pricing
 from app.services.tracing import Trace
 
-router = APIRouter(prefix="/api/llm", tags=["llm"])
+router = APIRouter(prefix="/api/llm", tags=["llm"], dependencies=[Depends(require_admin)])
 
 
 def get_llm_config_service(db: Session = Depends(get_db)) -> LLMConfigService:

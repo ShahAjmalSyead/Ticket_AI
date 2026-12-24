@@ -30,6 +30,10 @@ class Ticket(Base):
         Enum(TicketStatus), default=TicketStatus.OPEN
     )
 
+    # The customer account that opened the ticket. Customers can only see tickets with their own ID here.
+    # Empty for tickets that staff entered on a customer's behalf.
+    owner_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+
     # Filled in by the AI analysis. Empty until /analyze is called.
     category: Mapped[str | None] = mapped_column(String(20), nullable=True)
     priority: Mapped[str | None] = mapped_column(String(20), nullable=True)
