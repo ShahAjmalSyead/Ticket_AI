@@ -35,7 +35,11 @@ def supervise(state: WorkflowState) -> dict:
         return _go("execution")  # proposes actions and waits for a person to decide
 
     if decision["decision"] == "approve":
-        return _stop("completed", "A support agent approved the proposed actions.")
+        if state.get("apply_error"):
+            return _stop("failed", state["apply_error"])
+        if len(state.get("applied", [])) < len(state.get("proposed_actions", [])):
+            return _go("apply")  # the approved actions are made through the MCP tools
+        return _stop("completed", "A support agent approved the proposed actions, and they were made.")
     return _stop("rejected", "A support agent rejected the proposed actions.")
 
 

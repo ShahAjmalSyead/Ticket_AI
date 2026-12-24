@@ -28,6 +28,12 @@ class Settings(BaseSettings):
     # No new retry starts after this long, so timeouts and retries cannot add up to many minutes.
     llm_retry_budget_seconds: float = 45.0
 
+    # The MCP tool server the agent workflow calls to make approved changes. The token must match
+    # MCP_SERVER_TOKEN in the server's own settings.
+    mcp_server_url: str = "http://127.0.0.1:8765/mcp"
+    mcp_server_token: str = ""
+    mcp_timeout_seconds: float = 10.0
+
     # Requests per minute allowed per client on the AI endpoints.
     rate_limit_per_minute: int = 30
 
@@ -43,7 +49,8 @@ class Settings(BaseSettings):
     # e.g. {"gpt-4.1-mini": {"input_per_million": 0.4, "output_per_million": 1.6}}.
     llm_pricing_json: str = ""
 
-    model_config = SettingsConfigDict(env_file=".env")
+    # Ignore keys this app does not use (for example the MCP_* settings for the tool server).
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
 settings = Settings()

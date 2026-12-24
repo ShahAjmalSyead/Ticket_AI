@@ -11,11 +11,15 @@ from pathlib import Path
 import pytest
 
 from app.api.tickets import get_ai_provider
+from app.api.workflows import get_tool_client
 from app.core.exceptions import AIProviderError
 from app.integrations.base import AIProvider, ProviderTurn
 from app.main import app
 from app.models.user import Role
+from app.workflows.agents import make_apply_agent
+from app.workflows.mcp_client import ToolCallError
 from app.workflows.routing import MAX_RESEARCH_ROUNDS, supervise
+from tests.mcp_helpers import InProcessTools
 from tests.test_access import make_user, sign_in, customer
 
 SAMPLES = Path(__file__).resolve().parent.parent / "knowledge_base"
@@ -84,12 +88,18 @@ def provider():
 
 
 @pytest.fixture
-def workflow(client, provider):
-    """Uses the admin test client, the sample payment guide, and the fake AI."""
+def tools(client):
+    """The MCP tools, run in-process against the same test database (see tests/mcp_helpers.py)."""
+    return InProcessTools(client)
+
+
+@pytest.fixture
+def workflow(client, provider, tools):
+    """Uses the admin test client, the sample payment guide, the fake AI and the in-process tools."""
     load_payment_guide(client)
     app.dependency_overrides[get_ai_provider] = lambda: provider
+    app.dependency_overrides[get_tool_client] = lambda: tools
     yield client
-    app.dependency_overrides[get_ai_provider] = lambda: provider
 
 
 # ---- The main path ----
@@ -268,3 +278,101 @@ def test_the_supervisor_asks_for_analysis_once_there_is_evidence():
 def test_the_supervisor_stops_with_a_failure_when_something_went_wrong():
     result = supervise({"error": "boom", "evidence": [{"chunk_id": 1}], "analysis": None})
     assert (result["next_step"], result["status"]) == ("stop", "failed")
+
+
+# ---- Making the approved changes through the MCP tools ----
+
+def test_approval_adds_the_note_and_sets_the_status_on_the_ticket(workflow, tools):
+    ticket_id = open_payment_ticket(workflow)
+    run_id = workflow.post(f"/api/workflows/tickets/{ticket_id}").json()["run_id"]
+
+    done = workflow.post(f"/api/workflows/{run_id}/decision", json={"decision": "approve"}).json()
+
+    assert done["status"] == "completed"
+    assert [name for name, _ in tools.calls] == ["add_internal_note", "update_ticket_status"]
+    assert done["applied"] == [
+        {"index": 0, "tool": "add_internal_note"},
+        {"index": 1, "tool": "update_ticket_status"},
+    ]
+    assert workflow.get(f"/api/tickets/{ticket_id}").json()["status"] == "Under Review"
+    notes = workflow.get(f"/api/tickets/{ticket_id}/notes").json()
+    assert len(notes) == 1
+    assert notes[0]["run_id"] == run_id
+    assert notes[0]["text"].startswith("AI suggestion:")
+
+
+def test_rejecting_calls_no_tools_and_changes_nothing(workflow, tools):
+    ticket_id = open_payment_ticket(workflow)
+    run_id = workflow.post(f"/api/workflows/tickets/{ticket_id}").json()["run_id"]
+
+    workflow.post(f"/api/workflows/{run_id}/decision", json={"decision": "reject"})
+
+    assert tools.calls == []
+    assert workflow.get(f"/api/tickets/{ticket_id}").json()["status"] == "Open"
+    assert workflow.get(f"/api/tickets/{ticket_id}/notes").json() == []
+
+
+def test_a_refused_change_fails_the_run_and_is_not_retried(workflow, tools):
+    tools.failures["add_internal_note"] = ToolCallError(
+        "not_approved", "A support agent has not approved this workflow run", transient=False
+    )
+    ticket_id = open_payment_ticket(workflow)
+    run_id = workflow.post(f"/api/workflows/tickets/{ticket_id}").json()["run_id"]
+
+    done = workflow.post(f"/api/workflows/{run_id}/decision", json={"decision": "approve"}).json()
+
+    assert done["status"] == "failed"
+    assert "has not approved" in done["stop_reason"]
+    assert done["applied"] == []
+    assert [name for name, _ in tools.calls] == ["add_internal_note"]  # the status change was never tried
+
+
+def test_a_timeout_is_tried_again_and_then_succeeds(workflow, tools):
+    tools.failures["update_ticket_status"] = [ToolCallError("timeout", "too slow", transient=True)]
+    ticket_id = open_payment_ticket(workflow)
+    run_id = workflow.post(f"/api/workflows/tickets/{ticket_id}").json()["run_id"]
+
+    done = workflow.post(f"/api/workflows/{run_id}/decision", json={"decision": "approve"}).json()
+
+    assert done["status"] == "completed"
+    assert [name for name, _ in tools.calls].count("update_ticket_status") == 2
+
+
+def test_repeated_timeouts_stop_the_run_after_the_note_was_added(workflow, tools):
+    tools.failures["update_ticket_status"] = [ToolCallError("timeout", "too slow", transient=True)] * 3
+    ticket_id = open_payment_ticket(workflow)
+    run_id = workflow.post(f"/api/workflows/tickets/{ticket_id}").json()["run_id"]
+
+    done = workflow.post(f"/api/workflows/{run_id}/decision", json={"decision": "approve"}).json()
+
+    assert done["status"] == "failed"
+    assert "Stopped after 1 of 2 approved actions" in done["stop_reason"]
+    assert done["applied"] == [{"index": 0, "tool": "add_internal_note"}]
+    assert len(workflow.get(f"/api/tickets/{ticket_id}/notes").json()) == 1  # the note stays; nothing repeats it
+    assert workflow.get(f"/api/tickets/{ticket_id}").json()["status"] == "Open"
+
+
+def test_an_action_made_before_a_restart_is_not_made_again():
+    class Recorder:
+        def __init__(self):
+            self.calls = []
+
+        def call(self, name, arguments):
+            self.calls.append(name)
+            return {}
+
+    proposals = [
+        {"action": "add_internal_note", "ticket_id": 1, "value": "AI suggestion: x", "reason": "r"},
+        {"action": "set_status", "ticket_id": 1, "value": "Under Review", "reason": "r"},
+    ]
+    state = {
+        "run_id": "a" * 32,
+        "proposed_actions": proposals,
+        "applied": [{"index": 0, "tool": "add_internal_note"}],
+    }
+    recorder = Recorder()
+
+    result = make_apply_agent(recorder)(state)
+
+    assert recorder.calls == ["update_ticket_status"]
+    assert result["applied"] == [{"index": 0, "tool": "add_internal_note"}, {"index": 1, "tool": "update_ticket_status"}]

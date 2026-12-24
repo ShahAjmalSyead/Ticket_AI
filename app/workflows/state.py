@@ -55,6 +55,8 @@ class WorkflowState(TypedDict, total=False):
     analysis: dict | None  # AgentAnalysis as a plain dict
     proposed_actions: list[dict]
     decision: dict | None  # {"decision": "approve" | "reject", "reviewer_id": int}
+    applied: list[dict]  # {"index", "tool"} for each proposed action already done; stops repeats after a restart
+    apply_error: str | None  # set when an approved action could not be done
     next_step: str
     stop_reason: str | None
     status: str  # running, awaiting_approval, completed, escalated, failed, rejected

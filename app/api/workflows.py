@@ -21,8 +21,14 @@ from app.services.retrieval import HybridRetriever
 from app.services.workflow_service import WorkflowService
 from app.workflows.checkpoints import get_checkpointer
 from app.workflows.graph import build_graph
+from app.workflows.mcp_client import MCPToolClient
 
 router = APIRouter(prefix="/api/workflows", tags=["agent workflows"], dependencies=[Depends(require_staff)])
+
+
+def get_tool_client() -> MCPToolClient:
+    """The client that calls the MCP tool server. Tests replace it with an in-process one."""
+    return MCPToolClient(settings.mcp_server_url, settings.mcp_server_token, settings.mcp_timeout_seconds)
 
 
 def get_workflow_service(
@@ -30,11 +36,12 @@ def get_workflow_service(
     provider: AIProvider = Depends(get_ai_provider),
     cache: CacheBackend = Depends(get_cache_dependency),
     embedder: Embedder = Depends(get_embedder),
+    tools: MCPToolClient = Depends(get_tool_client),
 ) -> WorkflowService:
     retriever = HybridRetriever(
         KnowledgeRepository(db), embedder, cache, cache_ttl_seconds=settings.cache_ttl_seconds
     )
-    graph = build_graph(provider, retriever, get_checkpointer())
+    graph = build_graph(provider, retriever, get_checkpointer(), tools)
     return WorkflowService(graph, db)
 
 

@@ -50,6 +50,8 @@ class WorkflowService:
                 "analysis": None,
                 "proposed_actions": [],
                 "decision": None,
+                "applied": [],
+                "apply_error": None,
                 "status": "running",
                 "error": None,
                 "events": [],
@@ -63,9 +65,10 @@ class WorkflowService:
         state = self.graph.get_state({"configurable": {"thread_id": run_id}})
         values = state.values
 
-        # A run paused at the approval step has a next step but no final status yet.
+        # A run paused at the approval step has a next step, no decision yet and no final status.
+        # Once a decision exists, the run is busy making the approved changes, not waiting.
         status = values.get("status", "running")
-        if state.next and status not in FINAL_STATUSES:
+        if state.next and status not in FINAL_STATUSES and values.get("decision") is None:
             status = AWAITING_APPROVAL
         self._update_status(run, status, values.get("stop_reason"))
 
@@ -89,6 +92,8 @@ class WorkflowService:
             "analysis": analysis,
             "proposed_actions": proposed,
             "decision": values.get("decision"),
+            "applied": values.get("applied", []),
+            "apply_error": values.get("apply_error"),
             "events": values.get("events", []),
         }
 
