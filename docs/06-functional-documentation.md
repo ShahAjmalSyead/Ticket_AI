@@ -29,7 +29,7 @@ This document explains what each feature does and how it works inside. For steps
 | **Code** | `app/api/tickets.py`, `ticket_service.py`, `ticket_repository.py` |
 | **API** | [Tickets](07-api-documentation.md#tickets) |
 
-**How it works.** A new ticket has the status `Open`. An agent can set it to `In Progress`, `Resolved` or `Closed`, in any order. The AI never changes the status. Deleting a ticket also deletes its reply drafts and cannot be undone. Its traces stay, because they hold no customer text.
+**How it works.** A new ticket has the status `Open`. An agent can set it to `In Progress`, `Under Review`, `Needs Information`, `Resolved` or `Closed`, in any order. `Under Review` means someone is checking the ticket; `Needs Information` means the team is waiting for the customer to reply. Customers see the status of their own tickets. The AI never changes the status. Deleting a ticket also deletes its reply drafts and cannot be undone. Its traces stay, because they hold no customer text.
 
 **Workflow:** New ticket → Create ticket → analyze it, or draft a reply → change the status as work proceeds.
 

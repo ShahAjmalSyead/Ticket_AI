@@ -9,6 +9,7 @@ CONFIGS = "llm_provider_configs"
 def init_database(engine: Engine) -> None:
     """Create missing tables, then upgrade older ones. Safe to run on every start."""
     Base.metadata.create_all(bind=engine)
+    _upgrade_ticket_statuses(engine)
     _upgrade_llm_configs(engine)
     _upgrade_builtin_providers(engine)
     # Columns that older traces and tickets do not have stay empty for them.
@@ -32,6 +33,19 @@ def init_database(engine: Engine) -> None:
             "owner_id": "INTEGER",
         },
     )
+
+
+# Ticket statuses added after the first release, with the names the database stores them under.
+NEW_TICKET_STATUSES = ["UNDER_REVIEW", "NEEDS_INFORMATION"]
+
+
+def _upgrade_ticket_statuses(engine: Engine) -> None:
+    """Add the new statuses to the database's status type. PostgreSQL only; SQLite stores plain text."""
+    if engine.dialect.name != "postgresql":
+        return
+    with engine.begin() as connection:
+        for name in NEW_TICKET_STATUSES:
+            connection.execute(text(f"ALTER TYPE ticketstatus ADD VALUE IF NOT EXISTS '{name}'"))
 
 
 def _upgrade_llm_configs(engine: Engine) -> None:

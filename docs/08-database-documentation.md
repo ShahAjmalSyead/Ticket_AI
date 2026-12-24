@@ -119,7 +119,7 @@ The diagram shows the main columns. All columns are listed below.
 | `customer_email` | VARCHAR(255) | No | |
 | `subject` | VARCHAR(200) | No | |
 | `description` | TEXT | No | |
-| `status` | ENUM `ticketstatus` | No | Stored as `OPEN`, `IN_PROGRESS`, `RESOLVED`, `CLOSED`. The API shows `Open`, `In Progress`, `Resolved`, `Closed` |
+| `status` | ENUM `ticketstatus` | No | Stored as `OPEN`, `IN_PROGRESS`, `UNDER_REVIEW`, `NEEDS_INFORMATION`, `RESOLVED`, `CLOSED`. The API shows `Open`, `In Progress`, `Under Review`, `Needs Information`, `Resolved`, `Closed`. On PostgreSQL the two new values are added to the type at startup |
 | `category` | VARCHAR(20) | Yes | From the AI analysis |
 | `priority` | VARCHAR(20) | Yes | From the AI analysis |
 | `sentiment` | VARCHAR(20) | Yes | From the AI analysis |

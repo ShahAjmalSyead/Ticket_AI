@@ -158,7 +158,7 @@ Lists tickets, oldest first. All of them are returned; there are no pages.
 
 ### PATCH /api/tickets/{ticket_id}
 
-Changes only the fields you send. Accepts the fields of [POST /api/tickets](#post-apitickets), and `status`: `Open`, `In Progress`, `Resolved` or `Closed`. Fields set to `null` are ignored.
+Changes only the fields you send. Accepts the fields of [POST /api/tickets](#post-apitickets), and `status`: `Open`, `In Progress`, `Under Review`, `Needs Information`, `Resolved` or `Closed`. Fields set to `null` are ignored.
 
 ```json
 { "status": "In Progress" }

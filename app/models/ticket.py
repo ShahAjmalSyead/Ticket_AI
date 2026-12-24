@@ -10,6 +10,8 @@ from app.core.database import Base
 class TicketStatus(str, enum.Enum):
     OPEN = "Open"
     IN_PROGRESS = "In Progress"
+    UNDER_REVIEW = "Under Review"  # a person or agent workflow is checking the ticket
+    NEEDS_INFORMATION = "Needs Information"  # waiting for the customer to reply
     RESOLVED = "Resolved"
     CLOSED = "Closed"
 
