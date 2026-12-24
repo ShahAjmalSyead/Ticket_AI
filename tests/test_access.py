@@ -156,6 +156,45 @@ def test_a_customer_ticket_uses_the_account_name_and_email(open_client):
     assert ticket["customer_name"] == "ali"
 
 
+def test_a_customer_can_send_only_subject_and_description(open_client):
+    headers = customer(open_client, "ali@example.com")
+    response = open_client.post(
+        "/api/tickets", json={"subject": "Login", "description": "Cannot sign in"}, headers=headers
+    )
+    assert response.status_code == 201
+    ticket = response.json()
+    assert ticket["customer_email"] == "ali@example.com"
+    assert ticket["customer_name"] == "ali"
+    # The ticket belongs to this account, so the customer can see it and nobody else can.
+    assert [t["id"] for t in open_client.get("/api/tickets", headers=headers).json()] == [ticket["id"]]
+
+
+def test_a_customer_email_in_the_request_is_ignored_even_if_invalid(open_client):
+    headers = customer(open_client, "ali@example.com")
+    response = open_client.post(
+        "/api/tickets",
+        json={"customer_email": "not-an-email", "subject": "Hi", "description": "Help"},
+        headers=headers,
+    )
+    assert response.status_code == 201
+    assert response.json()["customer_email"] == "ali@example.com"
+
+
+def test_staff_must_give_the_customers_name_and_email(client):
+    response = client.post("/api/tickets", json={"subject": "Hi", "description": "Help"})
+    assert response.status_code == 422
+
+
+def test_an_expired_sign_in_cannot_open_a_ticket(open_client):
+    headers = customer(open_client, "ali@example.com")
+    user_id = open_client.get("/api/auth/me", headers=headers).json()["id"]
+    expired = {"Authorization": f"Bearer {create_token(user_id, settings.secret_key, hours=-1)}"}
+    response = open_client.post(
+        "/api/tickets", json={"subject": "Hi", "description": "Help"}, headers=expired
+    )
+    assert response.status_code == 401
+
+
 def test_customers_do_not_see_internal_fields(open_client, fake_ai):
     headers = customer(open_client, "ali@example.com")
     ticket_id = open_ticket(open_client, headers)

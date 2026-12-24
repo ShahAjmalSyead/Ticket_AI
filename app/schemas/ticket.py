@@ -12,6 +12,13 @@ class TicketCreate(BaseModel):
     description: str = Field(min_length=1)
 
 
+class CustomerTicketCreate(BaseModel):
+    """What a customer sends. Their name and email come from their sign-in, never from the request."""
+
+    subject: str = Field(min_length=1, max_length=200)
+    description: str = Field(min_length=1)
+
+
 class TicketUpdate(BaseModel):
     """Every field is optional. Only the fields you send are changed."""
 

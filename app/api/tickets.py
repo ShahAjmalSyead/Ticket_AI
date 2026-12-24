@@ -27,6 +27,7 @@ from app.repositories.ticket_repository import TicketRepository
 from app.repositories.trace_repository import TraceRepository
 from app.schemas.assist import AssistRequest, AssistResponse
 from app.schemas.ticket import (
+    CustomerTicketCreate,
     CustomerTicketResponse,
     TicketCreate,
     TicketEscalation,
@@ -85,19 +86,28 @@ def _scope(user: User) -> int | None:
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_ticket(
-    data: TicketCreate,
+    data: TicketCreate | CustomerTicketCreate,
     user: User = Depends(get_current_user),
     service: TicketService = Depends(get_ticket_service),
 ):
-    """Open a ticket. A customer's ticket always uses their own name and email from the account."""
+    """Open a ticket.
+
+    A customer's ticket always uses the name and email of their own account, whatever the request
+    contains, and is linked to their user ID. Staff must give the customer's name and email.
+    """
     if not user.is_staff:
-        data = TicketCreate(
+        account_data = TicketCreate(
             customer_name=user.full_name,
             customer_email=user.email,
             subject=data.subject,
             description=data.description,
         )
-        return _view(user, service.create_ticket(data, owner_id=user.id))
+        return _view(user, service.create_ticket(account_data, owner_id=user.id))
+    if not isinstance(data, TicketCreate):
+        raise HTTPException(
+            status_code=422,
+            detail="Staff must give the customer's name and email",
+        )
     return _view(user, service.create_ticket(data))
 
 
