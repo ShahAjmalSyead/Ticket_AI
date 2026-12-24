@@ -1,0 +1,47 @@
+"""The supervisor's rules: which agent runs next, or when to stop. Plain functions, so they are easy to test."""
+
+from app.workflows.state import AgentAnalysis, WorkflowState
+
+# Research is tried again with a broader search this many times before the ticket is escalated.
+MAX_RESEARCH_ROUNDS = 2
+# Below this confidence the AI is not trusted to recommend anything, so a person takes over.
+MIN_CONFIDENCE = 0.6
+
+
+def supervise(state: WorkflowState) -> dict:
+    """Decide the next step. Returns the next step and, when stopping, the final status and reason."""
+    if state.get("error"):
+        return _stop("failed", state["error"])
+
+    if state.get("analysis") is None:
+        if not state.get("evidence"):
+            if state.get("research_rounds", 0) < MAX_RESEARCH_ROUNDS:
+                return _go("research")
+            return _stop(
+                "escalated",
+                "No knowledge base passages matched this ticket, so a person should take it.",
+            )
+        return _go("analysis")
+
+    analysis = AgentAnalysis.model_validate(state["analysis"])
+    if analysis.escalate or analysis.confidence < MIN_CONFIDENCE:
+        return _stop(
+            "escalated",
+            "The AI is not confident enough to recommend a resolution, so a person should take it.",
+        )
+
+    decision = state.get("decision")
+    if decision is None:
+        return _go("execution")  # proposes actions and waits for a person to decide
+
+    if decision["decision"] == "approve":
+        return _stop("completed", "A support agent approved the proposed actions.")
+    return _stop("rejected", "A support agent rejected the proposed actions.")
+
+
+def _go(step: str) -> dict:
+    return {"next_step": step}
+
+
+def _stop(status: str, reason: str) -> dict:
+    return {"next_step": "stop", "status": status, "stop_reason": reason}

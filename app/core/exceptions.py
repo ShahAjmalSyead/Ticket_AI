@@ -1,3 +1,17 @@
+class WorkflowRunNotFoundError(Exception):
+    """Raised when a workflow run ID does not exist."""
+
+    def __init__(self, run_id: str):
+        super().__init__(f"Workflow run {run_id} not found")
+
+
+class WorkflowNotAwaitingDecisionError(Exception):
+    """Raised when someone decides on a run that is not waiting for approval."""
+
+    def __init__(self, run_id: str, status: str):
+        super().__init__(f"Workflow run {run_id} is {status}, not waiting for a decision")
+
+
 class EmailAlreadyRegisteredError(Exception):
     """Raised when someone signs up with an email address that already has an account."""
 

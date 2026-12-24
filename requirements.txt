@@ -13,3 +13,5 @@ pypdf
 python-multipart
 redis
 fakeredis
+langgraph>=1.3,<2
+langgraph-checkpoint-postgres>=3.3,<4

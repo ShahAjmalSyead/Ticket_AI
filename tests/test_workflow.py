@@ -1,0 +1,270 @@
+"""The agent workflow: routing, research retries, approval pauses, decisions and failure handling.
+
+The AI is replaced by a fake that reads the passage numbers from its prompt, so an answer can cite
+real passages without the test knowing their IDs in advance.
+"""
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from app.api.tickets import get_ai_provider
+from app.core.exceptions import AIProviderError
+from app.integrations.base import AIProvider, ProviderTurn
+from app.main import app
+from app.models.user import Role
+from app.workflows.routing import MAX_RESEARCH_ROUNDS, supervise
+from tests.test_access import make_user, sign_in, customer
+
+SAMPLES = Path(__file__).resolve().parent.parent / "knowledge_base"
+
+
+class PromptAwareProvider(AIProvider):
+    """Builds its answer from the prompt: cites the first passage it can see, unless told otherwise."""
+
+    name = "prompt-aware"
+    model = "prompt-aware-model"
+
+    def __init__(self, **answer):
+        self.answer = {
+            "likely_cause": "The card was declined by the bank.",
+            "confidence": 0.9,
+            "recommended_resolution": "Ask the customer to check the card and try again.",
+            "needs_customer_info": False,
+            "escalate": False,
+            "uncertainty": "",
+            "cite_first": True,
+        }
+        self.answer.update(answer)
+        self.calls = 0
+        self.raise_error: Exception | None = None
+
+    def chat(self, messages, tools) -> ProviderTurn:
+        self.calls += 1
+        if self.raise_error is not None:
+            raise self.raise_error
+        prompt = messages[0].content
+        if isinstance(self.answer.get("raw"), str):
+            return ProviderTurn(text=self.answer["raw"])
+        passage_ids = [int(n) for n in re.findall(r"^\[(\d+)\]", prompt, re.MULTILINE)]
+        data = {k: v for k, v in self.answer.items() if k not in ("cite_first", "raw")}
+        data["sources_used"] = passage_ids[:1] if self.answer["cite_first"] else []
+        return ProviderTurn(text=json.dumps(data))
+
+
+def load_payment_guide(client, headers=None):
+    response = client.post(
+        "/api/knowledge/documents",
+        files={"file": ("troubleshooting_payments.md", (SAMPLES / "troubleshooting_payments.md").read_bytes(), "text/markdown")},
+        data={"title": "Payments", "document_type": "Troubleshooting", "category": "Billing"},
+        headers=headers or {},
+    )
+    assert response.status_code == 201, response.text
+
+
+def open_payment_ticket(client, subject="Card payment declined", description="My card payment was declined at checkout.", headers=None):
+    response = client.post(
+        "/api/tickets",
+        json={
+            "customer_name": "Ali Khan",
+            "customer_email": "ali@example.com",
+            "subject": subject,
+            "description": description,
+        },
+        headers=headers or {},
+    )
+    return response.json()["id"]
+
+
+@pytest.fixture
+def provider():
+    return PromptAwareProvider()
+
+
+@pytest.fixture
+def workflow(client, provider):
+    """Uses the admin test client, the sample payment guide, and the fake AI."""
+    load_payment_guide(client)
+    app.dependency_overrides[get_ai_provider] = lambda: provider
+    yield client
+    app.dependency_overrides[get_ai_provider] = lambda: provider
+
+
+# ---- The main path ----
+
+def test_a_grounded_run_pauses_for_approval_with_proposed_actions(workflow, provider):
+    ticket_id = open_payment_ticket(workflow)
+
+    run = workflow.post(f"/api/workflows/tickets/{ticket_id}").json()
+
+    assert run["status"] == "awaiting_approval"
+    assert [a["action"] for a in run["proposed_actions"]] == ["add_internal_note", "set_status"]
+    assert all(a["requires_approval"] for a in run["proposed_actions"])
+    assert run["sources"] and run["sources"][0]["filename"] == "troubleshooting_payments.md"
+    assert run["analysis"]["sources_used"] == [run["sources"][0]["chunk_id"]]
+    assert provider.calls == 1
+
+
+def test_approving_completes_the_run_and_records_who_approved(workflow):
+    ticket_id = open_payment_ticket(workflow)
+    run_id = workflow.post(f"/api/workflows/tickets/{ticket_id}").json()["run_id"]
+
+    done = workflow.post(f"/api/workflows/{run_id}/decision", json={"decision": "approve"}).json()
+
+    assert done["status"] == "completed"
+    assert done["decision"]["decision"] == "approve"
+    assert done["decision"]["reviewer_id"] == 1  # the admin test user
+
+
+def test_rejecting_ends_the_run_as_rejected(workflow):
+    ticket_id = open_payment_ticket(workflow)
+    run_id = workflow.post(f"/api/workflows/tickets/{ticket_id}").json()["run_id"]
+
+    done = workflow.post(f"/api/workflows/{run_id}/decision", json={"decision": "reject"}).json()
+
+    assert done["status"] == "rejected"
+
+
+def test_a_decided_run_cannot_be_decided_again(workflow):
+    ticket_id = open_payment_ticket(workflow)
+    run_id = workflow.post(f"/api/workflows/tickets/{ticket_id}").json()["run_id"]
+    workflow.post(f"/api/workflows/{run_id}/decision", json={"decision": "approve"})
+
+    again = workflow.post(f"/api/workflows/{run_id}/decision", json={"decision": "reject"})
+
+    assert again.status_code == 409
+
+
+def test_the_run_shows_its_steps_in_order(workflow):
+    ticket_id = open_payment_ticket(workflow)
+    run_id = workflow.post(f"/api/workflows/tickets/{ticket_id}").json()["run_id"]
+
+    before = workflow.get(f"/api/workflows/{run_id}").json()
+    assert [e["agent"] for e in before["events"]][:4] == ["supervisor", "research", "supervisor", "analysis"]
+
+    done = workflow.post(f"/api/workflows/{run_id}/decision", json={"decision": "approve"}).json()
+    assert [e["event"] for e in done["events"] if e["agent"] == "execution"] == ["waiting_for_approval"]
+
+
+# ---- Stopping instead of inventing an answer ----
+
+def test_no_matching_knowledge_is_searched_again_then_escalated(client, provider):
+    ticket_id = open_payment_ticket(
+        client, subject="Spaceship warranty", description="The warranty on my spaceship has expired."
+    )
+    app.dependency_overrides[get_ai_provider] = lambda: provider
+
+    run = client.post(f"/api/workflows/tickets/{ticket_id}").json()
+
+    assert run["status"] == "escalated"
+    assert run["research_rounds"] == MAX_RESEARCH_ROUNDS
+    assert provider.calls == 0  # the AI is never asked to guess
+
+
+def test_low_confidence_is_escalated_without_proposed_actions(workflow, provider):
+    provider.answer["confidence"] = 0.3
+    ticket_id = open_payment_ticket(workflow)
+
+    run = workflow.post(f"/api/workflows/tickets/{ticket_id}").json()
+
+    assert run["status"] == "escalated"
+    assert run["proposed_actions"] == []
+
+
+def test_the_ai_asking_for_a_person_is_escalated(workflow, provider):
+    provider.answer["escalate"] = True
+    ticket_id = open_payment_ticket(workflow)
+
+    assert workflow.post(f"/api/workflows/tickets/{ticket_id}").json()["status"] == "escalated"
+
+
+def test_an_answer_that_cites_no_real_passage_is_escalated(workflow, provider):
+    provider.answer["cite_first"] = False
+    ticket_id = open_payment_ticket(workflow)
+
+    run = workflow.post(f"/api/workflows/tickets/{ticket_id}").json()
+
+    assert run["status"] == "escalated"
+    assert run["analysis"]["escalate"] is True
+
+
+def test_an_ai_failure_fails_the_run_and_proposes_nothing(workflow, provider):
+    provider.raise_error = AIProviderError("provider down", retryable=False)
+    ticket_id = open_payment_ticket(workflow)
+
+    run = workflow.post(f"/api/workflows/tickets/{ticket_id}").json()
+
+    assert run["status"] == "failed"
+    assert run["proposed_actions"] == []
+    assert "could not analyze" in run["error"]
+
+
+def test_an_unreadable_ai_answer_fails_the_run(workflow, provider):
+    provider.answer["raw"] = "Sure! Here is my answer, but it is not JSON."
+    ticket_id = open_payment_ticket(workflow)
+
+    run = workflow.post(f"/api/workflows/tickets/{ticket_id}").json()
+
+    assert run["status"] == "failed"
+    assert "could not be read" in run["error"]
+
+
+# ---- Access and errors ----
+
+def test_only_staff_can_start_or_view_a_workflow(open_client, provider):
+    make_user("agent@example.com", Role.SUPPORT_AGENT)
+    agent = sign_in(open_client, "agent@example.com")
+    load_payment_guide(open_client, headers=agent)
+    headers = customer(open_client, "ali@example.com")
+    app.dependency_overrides[get_ai_provider] = lambda: provider
+    ticket_id = open_payment_ticket(open_client, headers=agent)
+
+    assert open_client.post(f"/api/workflows/tickets/{ticket_id}").status_code == 401
+    assert open_client.post(f"/api/workflows/tickets/{ticket_id}", headers=headers).status_code == 403
+
+
+def test_a_customer_cannot_approve_a_run(open_client, provider):
+    make_user("agent@example.com", Role.SUPPORT_AGENT)
+    agent = sign_in(open_client, "agent@example.com")
+    load_payment_guide(open_client, headers=agent)
+    headers = customer(open_client, "ali@example.com")
+    app.dependency_overrides[get_ai_provider] = lambda: provider
+    ticket_id = open_payment_ticket(open_client, headers=agent)
+    run_id = open_client.post(f"/api/workflows/tickets/{ticket_id}", headers=agent).json()["run_id"]
+
+    response = open_client.post(f"/api/workflows/{run_id}/decision", json={"decision": "approve"}, headers=headers)
+
+    assert response.status_code == 403
+
+
+def test_unknown_ticket_and_run_are_not_found(workflow):
+    assert workflow.post("/api/workflows/tickets/9999").status_code == 404
+    assert workflow.get("/api/workflows/does-not-exist").status_code == 404
+    assert workflow.post("/api/workflows/does-not-exist/decision", json={"decision": "approve"}).status_code == 404
+
+
+def test_a_bad_decision_is_refused(workflow):
+    ticket_id = open_payment_ticket(workflow)
+    run_id = workflow.post(f"/api/workflows/tickets/{ticket_id}").json()["run_id"]
+
+    response = workflow.post(f"/api/workflows/{run_id}/decision", json={"decision": "maybe"})
+
+    assert response.status_code == 422
+
+
+# ---- The supervisor's rules, on their own ----
+
+def test_the_supervisor_searches_first_when_there_is_no_evidence():
+    assert supervise({"research_rounds": 0, "evidence": []})["next_step"] == "research"
+
+
+def test_the_supervisor_asks_for_analysis_once_there_is_evidence():
+    result = supervise({"research_rounds": 1, "evidence": [{"chunk_id": 1}], "analysis": None})
+    assert result["next_step"] == "analysis"
+
+
+def test_the_supervisor_stops_with_a_failure_when_something_went_wrong():
+    result = supervise({"error": "boom", "evidence": [{"chunk_id": 1}], "analysis": None})
+    assert (result["next_step"], result["status"]) == ("stop", "failed")
