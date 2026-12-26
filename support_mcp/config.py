@@ -6,7 +6,7 @@ class McpSettings(BaseSettings):
 
     # The FastAPI application the tools call. The tools never touch the database directly.
     backend_url: str = "http://127.0.0.1:8000"
-    # A support agent account the server signs in as. Create it with scripts/create_staff.py.
+    # The account the server signs in as. Create it with scripts/create_staff.py --service.
     service_email: str = ""
     service_password: str = ""
     # Shared secret. The workflow must send it, so nothing else on this machine can call the tools.

@@ -31,8 +31,17 @@ def init_database(engine: Engine) -> None:
             "escalated_at": "TIMESTAMP WITH TIME ZONE",
             "escalation_reason": "VARCHAR(500)",
             "owner_id": "INTEGER",
+            "assigned_to_id": "INTEGER REFERENCES users (id) ON DELETE SET NULL",
+            "assigned_at": "TIMESTAMP WITH TIME ZONE",
+            "accepted_at": "TIMESTAMP WITH TIME ZONE",
+            "resolved_at": "TIMESTAMP WITH TIME ZONE",
         },
     )
+    _add_columns(engine, "users", {"is_service": "BOOLEAN NOT NULL DEFAULT FALSE"})
+    with engine.begin() as connection:  # create_all makes this index only for a new table
+        connection.execute(
+            text("CREATE INDEX IF NOT EXISTS ix_tickets_assigned_to_id ON tickets (assigned_to_id)")
+        )
 
 
 # Ticket statuses added after the first release, with the names the database stores them under.

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.api.access import get_auth_service, get_current_user, require_admin
-from app.core.exceptions import EmailAlreadyRegisteredError, InvalidCredentialsError
+from app.core.exceptions import EmailAlreadyRegisteredError, InvalidCredentialsError, WrongLoginOptionError
 from app.models.user import Role, User
 from app.schemas.auth import LoginRequest, RegisterRequest, StaffCreate, TokenResponse, UserResponse
 from app.services.auth_service import AuthService
@@ -21,9 +21,11 @@ def register(data: RegisterRequest, service: AuthService = Depends(get_auth_serv
 @router.post("/login", response_model=TokenResponse)
 def login(data: LoginRequest, service: AuthService = Depends(get_auth_service)):
     try:
-        user = service.authenticate(data.email, data.password)
+        user = service.authenticate(data.email, data.password, data.portal)
     except InvalidCredentialsError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Wrong email or password")
+    except WrongLoginOptionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     return TokenResponse(access_token=service.issue_token(user), role=user.role, full_name=user.full_name)
 
 

@@ -1,6 +1,8 @@
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
-from app.models.user import User
+from app.models.ticket import Ticket
+from app.models.user import Role, User
 
 
 class UserRepository:
@@ -14,6 +16,22 @@ class UserRepository:
         self.db.commit()
         self.db.refresh(user)
         return user
+
+    def save(self, user: User) -> User:
+        self.db.commit()
+        self.db.refresh(user)
+        return user
+
+    def list_with_ticket_counts(self, role: Role | None = None) -> list[tuple[User, int]]:
+        """Every account with the number of tickets it opened (customers) or has assigned (agents)."""
+        query = (
+            self.db.query(User, func.count(Ticket.id))
+            .outerjoin(Ticket, or_(Ticket.owner_id == User.id, Ticket.assigned_to_id == User.id))
+            .group_by(User.id)
+        )
+        if role is not None:
+            query = query.filter(User.role == role)
+        return [(user, tickets) for user, tickets in query.order_by(User.full_name, User.id)]
 
     def get_by_id(self, user_id: int) -> User | None:
         return self.db.get(User, user_id)

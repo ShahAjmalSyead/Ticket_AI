@@ -8,6 +8,8 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.api.admin import router as admin_router
+from app.api.agent import router as agent_router
 from app.api.auth import router as auth_router
 from app.api.evaluations import router as evaluations_router
 from app.api.knowledge import router as knowledge_router
@@ -16,11 +18,13 @@ from app.api.observability import router as observability_router
 from app.api.pricing import router as pricing_router
 from app.api.replies import router as replies_router
 from app.api.tickets import router as tickets_router
+from app.api.messages import router as messages_router
 from app.api.notes import router as notes_router
 from app.api.workflows import router as workflows_router
 from app.core.database import engine
 from app.core.exceptions import RateLimitExceededError
 from app.core.migrations import init_database
+from app.models import activity as _activity_model  # noqa: F401  (registers ticket messages and history)
 from app.models import knowledge as _knowledge_model  # noqa: F401  (registers knowledge tables)
 from app.models import llm_config as _llm_config_model  # noqa: F401  (registers the LLM config table)
 from app.models import pricing as _pricing_model  # noqa: F401  (registers the model prices table)
@@ -30,6 +34,7 @@ from app.models import user as _user_model  # noqa: F401  (registers the users t
 from app.models import workflow as _workflow_model  # noqa: F401  (registers the workflow runs table)
 from app.models import note as _note_model  # noqa: F401  (registers the internal notes table)
 from app.models import trace as _trace_model  # noqa: F401  (registers trace and evaluation tables)
+from app.workflows.checkpoints import get_checkpointer
 
 # The web page lives in the project's "frontend" folder, next to "app".
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
@@ -41,6 +46,9 @@ mimetypes.add_type("text/javascript", ".js")
 async def lifespan(app: FastAPI):
     # Create any missing tables and upgrade older ones when the server starts.
     init_database(engine)
+    # Create the workflow's checkpoint tables now, not on the first request. PostgreSQL builds their
+    # indexes only after every open transaction ends, so a request that did this would wait for itself.
+    get_checkpointer()
     yield
 
 
@@ -80,7 +88,10 @@ async def rate_limit_handler(request: Request, exc: RateLimitExceededError):
 
 
 app.include_router(auth_router)
+app.include_router(admin_router)
+app.include_router(agent_router)
 app.include_router(tickets_router)
+app.include_router(messages_router)
 app.include_router(workflows_router)
 app.include_router(notes_router)
 app.include_router(replies_router)

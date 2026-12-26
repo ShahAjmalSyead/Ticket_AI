@@ -4,17 +4,17 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>All tickets | AI Customer Support Tickets</title>
-  <link rel="stylesheet" href="css/app.css?v=2" />
-  <script type="module" src="js/layout.js?v=2"></script>
-  <script type="module" src="js/pages/tickets.js?v=2"></script>
+  <link rel="stylesheet" href="css/app.css" />
+  <script type="module" src="js/layout.js"></script>
+  <script type="module" src="js/pages/tickets.js"></script>
 </head>
 <body>
   <header id="sidebar"></header>
 
   <main>
     <div class="page-head">
-      <h1>All tickets</h1>
-      <p>Open a ticket to see its details, change its status or delete it.</p>
+      <h1 id="page-title">All tickets</h1>
+      <p>Open a ticket to see its details, change its status and reply to the customer.</p>
     </div>
 
     <section>
@@ -26,19 +26,23 @@
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>ID</th><th>Customer</th><th>Subject</th><th>Status</th><th>Category</th><th>Priority</th></tr>
+            <tr><th>ID</th><th>Customer</th><th>Subject</th><th>Status</th><th>Agent</th><th>Category</th><th>Priority</th></tr>
           </thead>
           <tbody id="ticket-rows"></tbody>
         </table>
       </div>
       <p id="no-escalated" class="muted" hidden>No ticket is waiting for a person.</p>
-      <p id="empty-note" class="muted" hidden>No tickets yet. <a href="new-ticket.html">Create the first one</a>.</p>
+      <p id="empty-note" class="muted" hidden>No tickets here yet. <a href="new-ticket.html">Create a ticket</a>.</p>
       <div id="list-message" class="message" role="status"></div>
     </section>
 
     <section id="details" hidden>
       <h2 id="details-title"></h2>
       <dl id="details-body"></dl>
+      <div id="accept-box" class="callout" hidden>
+        <p>This ticket is assigned to you. Accept it to start working on it.</p>
+        <button id="accept-btn" type="button">Accept ticket</button>
+      </div>
       <div class="actions">
         <label>Status
           <select id="status-select">
@@ -51,6 +55,9 @@
           </select>
         </label>
         <button id="save-status-btn" type="button">Save status</button>
+        <label id="assign-box" hidden>Support agent
+          <select id="assign-select"></select>
+        </label>
         <a class="button" id="analyze-link">Analyze with AI</a>
         <a class="button" id="assist-link">Draft grounded reply</a>
         <button id="delete-btn" class="danger" type="button">Delete ticket</button>
@@ -69,6 +76,30 @@
         </form>
       </div>
       <div id="details-message" class="message" role="status"></div>
+
+      <h3>Conversation with the customer</h3>
+      <div id="messages"></div>
+      <form id="message-form">
+        <label>Reply to the customer (they see this on their ticket)
+          <textarea name="body" required maxlength="5000"></textarea>
+        </label>
+        <button type="submit" id="message-btn">Send reply</button>
+      </form>
+      <p id="closed-note" class="muted" hidden>This ticket is closed. Reopen it to write to the customer.</p>
+      <div id="conversation-message" class="message" role="status"></div>
+
+      <h3>Internal notes (never shown to the customer)</h3>
+      <div id="notes"></div>
+      <form id="note-form">
+        <label>New note
+          <textarea name="text" required maxlength="2000"></textarea>
+        </label>
+        <button type="submit" id="note-btn" class="secondary">Add note</button>
+      </form>
+      <div id="note-message" class="message" role="status"></div>
+
+      <h3>History</h3>
+      <ul id="timeline" class="timeline"></ul>
     </section>
   </main>
 </body>

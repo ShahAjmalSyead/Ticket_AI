@@ -1,10 +1,27 @@
-import { $, clearMessage, formData, request, saveSession, showMessage, whileBusy } from "../common.js";
+import { $, clearMessage, formData, homePage, request, saveSession, showMessage, whileBusy } from "../common.js";
 
-// Signs in, saves the session in this browser, and opens the ticket list.
+// Which login option is chosen: "customer" or "staff". The server refuses an account of the other kind.
+let portal = "customer";
+
+function choose(option) {
+  portal = option;
+  const staff = option === "staff";
+  $("customer-option").setAttribute("aria-pressed", String(!staff));
+  $("staff-option").setAttribute("aria-pressed", String(staff));
+  $("sign-in-title").textContent = staff ? "Admin / Agent Login" : "User Login";
+  $("staff-note").hidden = !staff;
+  $("sign-up-section").hidden = staff;
+  clearMessage("sign-in-message");
+}
+
+$("customer-option").addEventListener("click", () => choose("customer"));
+$("staff-option").addEventListener("click", () => choose("staff"));
+
+// Signs in, saves the session in this browser, and opens the dashboard of the account's role.
 async function signIn(credentials) {
-  const { access_token, role, full_name } = await request("POST", "/api/auth/login", credentials);
+  const { access_token, role, full_name } = await request("POST", "/api/auth/login", { ...credentials, portal });
   saveSession({ token: access_token, role, name: full_name });
-  location.href = "index.html";
+  location.href = homePage(role);
 }
 
 $("sign-in-form").addEventListener("submit", (e) => {

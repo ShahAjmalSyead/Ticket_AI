@@ -198,9 +198,9 @@ def test_an_expired_sign_in_cannot_open_a_ticket(open_client):
 def test_customers_do_not_see_internal_fields(open_client, fake_ai):
     headers = customer(open_client, "ali@example.com")
     ticket_id = open_ticket(open_client, headers)
-    make_user("agent@example.com", Role.SUPPORT_AGENT)
+    make_user("admin@example.com", Role.ADMIN)
     # Staff run the AI analysis, which fills in the internal fields.
-    assert open_client.post(f"/api/tickets/{ticket_id}/analyze", headers=sign_in(open_client, "agent@example.com")).status_code == 200
+    assert open_client.post(f"/api/tickets/{ticket_id}/analyze", headers=sign_in(open_client, "admin@example.com")).status_code == 200
 
     seen = open_client.get(f"/api/tickets/{ticket_id}", headers=headers).json()
     for internal in ("category", "priority", "summary", "suggested_response", "requires_escalation", "escalation_reason"):
@@ -226,14 +226,14 @@ def test_anonymous_callers_cannot_read_tickets(open_client):
 
 # ---- Staff ----
 
-def test_support_agents_see_every_ticket_and_can_analyze(open_client):
+def test_admins_see_every_ticket_and_can_analyze(open_client):
     ali_ticket = open_ticket(open_client, customer(open_client, "ali@example.com"))
-    make_user("agent@example.com", Role.SUPPORT_AGENT)
-    agent = sign_in(open_client, "agent@example.com")
+    make_user("admin@example.com", Role.ADMIN)
+    admin = sign_in(open_client, "admin@example.com")
 
-    assert [t["id"] for t in open_client.get("/api/tickets", headers=agent).json()] == [ali_ticket]
-    assert open_client.get(f"/api/tickets/{ali_ticket}", headers=agent).json()["customer_email"] == "ali@example.com"
-    assert open_client.post(f"/api/tickets/{ali_ticket}/analyze", headers=agent).status_code == 200
+    assert [t["id"] for t in open_client.get("/api/tickets", headers=admin).json()] == [ali_ticket]
+    assert open_client.get(f"/api/tickets/{ali_ticket}", headers=admin).json()["customer_email"] == "ali@example.com"
+    assert open_client.post(f"/api/tickets/{ali_ticket}/analyze", headers=admin).status_code == 200
 
 
 def test_only_admins_can_create_staff_accounts(open_client):

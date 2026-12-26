@@ -10,6 +10,12 @@ export const METRICS_API = "/api/llm/metrics";
 export const TRACES_API = "/api/llm/traces";
 export const PROMPTS_API = "/api/llm/prompts";
 export const EVALUATIONS_API = "/api/evaluations";
+export const ADMIN_API = "/api/admin";
+export const AGENT_API = "/api/agent";
+
+export const ROLE_NAMES = { customer: "Customer", support_agent: "Support agent", admin: "Administrator" };
+// No more work is expected on a ticket with one of these statuses.
+export const FINISHED = ["Resolved", "Closed"];
 
 export const CATEGORIES = ["Technical", "Billing", "Account", "General"];
 export const DOCUMENT_TYPES = ["FAQ", "Troubleshooting", "Policy", "Product Doc", "Resolved Ticket"];
@@ -73,6 +79,15 @@ export function saveSession(data) {
 
 export function isStaff() {
   return ["support_agent", "admin"].includes(session()?.role);
+}
+
+export function isAdmin() {
+  return session()?.role === "admin";
+}
+
+// The first page after sign-in. Each role has its own dashboard.
+export function homePage(role) {
+  return { admin: "admin.html", support_agent: "agent.html" }[role] || "my-tickets.html";
 }
 
 export function signOut() {
@@ -180,6 +195,22 @@ export function badge(text, tone = "") {
   return `<span class="badge ${tone}">${esc(text)}</span>`;
 }
 
+export function statusBadge(status) {
+  const tone = FINISHED.includes(status) ? "good" : status === "Needs Information" ? "warn" : "";
+  return badge(status, tone);
+}
+
+// Support agents who can be given a ticket. Admins only.
+export async function loadAgents() {
+  const agents = await request("GET", `${ADMIN_API}/users?role=support_agent`);
+  return agents.filter(a => a.is_active && !a.is_service);
+}
+
+export function agentOptions(agents, selectedId, emptyLabel) {
+  return `<option value="">${esc(emptyLabel)}</option>` + agents.map(a =>
+    `<option value="${a.id}" ${a.id === selectedId ? "selected" : ""}>${esc(a.full_name)}</option>`).join("");
+}
+
 export function definitionList(fields) {
   return fields.map(([label, value]) => `<dt>${esc(label)}</dt><dd>${esc(value)}</dd>`).join("");
 }
@@ -195,6 +226,13 @@ export function percent(value) {
 
 export const count = (value) => value.toLocaleString();
 export const seconds = (ms) => ms === null ? null : `${(ms / 1000).toFixed(2)} s`;
+
+// A length of time given in hours, in the unit that is easiest to read.
+export function hours(value) {
+  if (value === null || value === undefined) return null;
+  if (value < 1) return `${Math.round(value * 60)} min`;
+  return value < 48 ? `${value.toFixed(1)} h` : `${(value / 24).toFixed(1)} days`;
+}
 
 export const NO_PRICE = "Pricing unavailable";
 

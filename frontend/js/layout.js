@@ -1,50 +1,57 @@
-import { esc, isStaff, session, signOut } from "./common.js";
+import { ROLE_NAMES, esc, homePage, isAdmin, session, signOut } from "./common.js";
 
-// The navigation shown on every page. To add a page, add one line here.
+const ADMIN = ["admin"];
+const AGENT = ["support_agent"];
+const CUSTOMER = ["customer"];
+const STAFF = [...ADMIN, ...AGENT];
+const EVERYONE = [...STAFF, ...CUSTOMER];
+
+// The navigation shown on every page, and the roles that see each page. To add a page, add one line here.
+// This is only for clarity: the server checks the role again for every request.
 const NAVIGATION = [
+  ["Dashboard", [
+    ["admin.html", "Overview", ADMIN],
+    ["agent.html", "My dashboard", AGENT],
+  ]],
   ["Tickets", [
-    ["index.html", "All tickets"],
-    ["new-ticket.html", "New ticket"],
-    ["analyze.html", "Ticket analysis"],
-    ["assist.html", "Grounded replies"],
+    ["my-tickets.html", "My tickets", CUSTOMER],
+    ["index.html", isAdmin() ? "All tickets" : "Assigned tickets", STAFF],
+    ["new-ticket.html", "New ticket", EVERYONE],
+    ["analyze.html", "Ticket analysis", STAFF],
+    ["assist.html", "Grounded replies", STAFF],
+  ]],
+  ["People", [
+    ["users.html", "Users and agents", ADMIN],
   ]],
   ["Knowledge base", [
-    ["documents.html", "Documents"],
-    ["search.html", "Search"],
+    ["documents.html", "Documents", STAFF],
+    ["search.html", "Search", STAFF],
   ]],
   ["AI quality", [
-    ["evaluation.html", "Evaluation"],
-    ["traces.html", "Request traces"],
-    ["metrics.html", "Usage metrics"],
+    ["evaluation.html", "Evaluation", ADMIN],
+    ["traces.html", "Request traces", STAFF],
+    ["metrics.html", "Usage metrics", ADMIN],
   ]],
   ["Settings", [
-    ["settings.html", "AI providers"],
+    ["settings.html", "AI providers", ADMIN],
   ]],
 ];
-
-// Customers only get their own tickets and the new-ticket form. The server enforces this too;
-// hiding the other pages here is only for clarity.
-const CUSTOMER_PAGES = {
-  "index.html": "My tickets",
-  "new-ticket.html": "New ticket",
-};
-
-const ROLE_NAMES = { customer: "Customer", support_agent: "Support agent", admin: "Administrator" };
 
 const current = location.pathname.split("/").pop() || "index.html";
 const sidebar = document.getElementById("sidebar");
 const user = session();
+const groups = NAVIGATION
+  .map(([group, pages]) => [group, pages.filter(([, , roles]) => roles.includes(user?.role))])
+  .filter(([, pages]) => pages.length);
 
 if (!user) {
   location.replace("login.html");
+} else if (!groups.some(([, pages]) => pages.some(([file]) => file === current))) {
+  location.replace(homePage(user.role));  // this page is for another role
 } else {
-  const groups = isStaff()
-    ? NAVIGATION
-    : [["Tickets", Object.entries(CUSTOMER_PAGES)]];
-
   sidebar.innerHTML = `
     <div class="bar">
-      <div class="brand"><a href="index.html">AI Customer Support Tickets</a></div>
+      <div class="brand"><a href="${homePage(user.role)}">AI Customer Support Tickets</a></div>
       <button type="button" class="menu-btn" aria-expanded="false" aria-controls="main-nav">Menu</button>
     </div>
     <nav id="main-nav" aria-label="Main">
@@ -54,7 +61,10 @@ if (!user) {
           `<a href="${file}" ${file === current ? 'aria-current="page"' : ""}>${esc(label)}</a>`).join("")}
       `).join("")}
       <div class="account">
-        <p>${esc(user.name || "Signed in")}<br /><small>${esc(ROLE_NAMES[user.role] || "")}</small></p>
+        <div class="account-user">
+          <div class="account-name">${esc(user.name || "Signed in")}</div>
+          <div class="account-role">${esc(ROLE_NAMES[user.role] || "")}</div>
+        </div>
         <button type="button" id="sign-out">Sign out</button>
       </div>
     </nav>`;

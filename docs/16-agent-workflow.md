@@ -9,7 +9,7 @@ and how to start, stop and connect the parts.
 - **The workflow** (LangGraph) runs four agents, one after another. It pauses before any change.
 - **The MCP tool server** (`support_mcp/`, a separate process) is the only way the workflow changes a ticket.
   It exposes a fixed list of tools and checks every write against the approval.
-- **The backend rules still apply.** The MCP server signs in as a support agent account, so the same
+- **The backend rules still apply.** The MCP server signs in with its own service account, so the same
   permission checks that protect the website protect the tools.
 
 ## 2. The agents (LangGraph graph)
@@ -132,9 +132,9 @@ Only the apply step makes changes. Research and analysis never change tickets.
 
 Settings go in `.env` (see `.env.example`). The app and the server must use the same `MCP_SERVER_TOKEN`.
 
-1. Create the support agent account the server signs in as:
+1. Create the account the server signs in as. `--service` lets it open every ticket; people who are agents only reach their own:
    ```powershell
-   python scripts/create_staff.py --role support_agent --email agent@example.com --name "Tool Service"
+   python scripts/create_staff.py --role support_agent --service --email mcp-service@example.com --name "Tool Service"
    ```
    Put its email and password in `MCP_SERVICE_EMAIL` and `MCP_SERVICE_PASSWORD`.
 2. Start the app: `uvicorn app.main:app --port 8000` (or `--reload` while developing).
@@ -156,8 +156,8 @@ python -m pytest -q
 
 ## 9. Limitations (honest list)
 
-- The workflow state is saved with LangGraph's PostgreSQL checkpointer in production. It is tested with
-  an in-memory saver only; it has not been run against a real PostgreSQL database yet.
+- The workflow state is saved with LangGraph's PostgreSQL checkpointer. Its tables are created when the app
+  starts. The automated tests use an in-memory saver, so PostgreSQL is only checked by running the app.
 - The MCP server uses one shared token. There is no per-user token for the tools.
 - A change made before a failure is kept; there is no automatic undo.
 - Retention rules (30 days for workflow state and traces, 1 year for approval records) are **not

@@ -8,7 +8,7 @@ Previous: [Functional documentation](06-functional-documentation.md) | [Document
 |---|---|
 | Base URL in development | `http://127.0.0.1:8000` |
 | Format | JSON. Document upload uses `multipart/form-data` |
-| Authentication | **None, on any endpoint.** See [Security](11-security.md) |
+| Authentication | `POST /api/auth/login` returns `access_token`. Send it as `Authorization: Bearer <token>`. All endpoints except login and register need it. See [Accounts and roles](#accounts-and-roles) |
 | Interactive pages | `/docs` and `/redoc` |
 | Machine-readable description | `/openapi.json` |
 
@@ -20,6 +20,9 @@ These apply to every endpoint and are not repeated below.
 
 | Status | When | Body |
 |---|---|---|
+| `401` | Not signed in, or the sign-in expired | `{"detail": "Sign in to continue"}` |
+| `403` | Your role may not do this | For example `{"detail": "Only administrators can do this"}` |
+| `404` | It does not exist, or the ticket is not yours to see | `{"detail": "Ticket 999 not found"}` |
 | `422` | A value is missing or invalid | A list of problems, see below |
 | `500` | Database error | `{"detail": "A database error occurred"}` |
 | `500` | Any other unexpected error | `{"detail": "Something went wrong on the server"}` |
@@ -110,6 +113,26 @@ Validation errors have a list. The rejected value is left out on purpose, becaus
 | GET | [`/api/evaluations/runs`](#get-apievaluationsruns) | List runs |
 | GET | [`/api/evaluations/average`](#get-apievaluationsaverage) | Average of all runs |
 | GET | [`/api/evaluations/runs/{run_id}`](#get-apievaluationsrunsrun_id) | Get one run |
+
+## Accounts and roles
+
+Who may use what is listed in [Security](11-security.md#authentication-and-authorization).
+
+| Endpoint | Role | Purpose |
+|---|---|---|
+| `POST /api/auth/register` | Anyone | Create a customer account. It can never create staff |
+| `POST /api/auth/login` | Anyone | Sign in with `email` and `password`. The optional `portal` (`customer` or `staff`) refuses the other kind of account with `403` |
+| `GET /api/auth/me` | Signed in | Your own account |
+| `POST /api/auth/staff` | Admin | Create a `support_agent` or `admin` account |
+| `GET /api/admin/users` | Admin | All accounts. `?role=` filters |
+| `PATCH /api/admin/users/{id}` | Admin | Change `full_name`, `role` or `is_active`. `409` for your own role or access |
+| `GET /api/admin/dashboard` | Admin | Statistics, workload of each agent, latest activity |
+| `PUT /api/admin/tickets/{id}/assignment` | Admin | `{"agent_id": 3}` assigns, `{"agent_id": null}` takes back |
+| `GET /api/agent/dashboard` | Agent | Your own workload and performance |
+| `POST /api/agent/tickets/{id}/accept` | Agent | Accept a ticket assigned to you. Open becomes In Progress |
+| `GET` and `POST /api/tickets/{id}/messages` | Ticket access | The conversation. Closed tickets refuse new messages with `409` |
+| `GET /api/tickets/{id}/timeline` | Ticket access | What changed and when. Customers see only creation and status changes |
+| `GET` and `POST /api/tickets/{id}/notes` | Staff with ticket access | Internal notes |
 
 ## Tickets
 

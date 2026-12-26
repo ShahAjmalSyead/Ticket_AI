@@ -8,7 +8,7 @@ Previous: [Testing](12-testing.md) | [Documentation home](README.md) | Next: [Tr
 
 ```mermaid
 flowchart LR
-    B["Browser"] -->|HTTPS| P["Reverse proxy<br/>HTTPS and login"] -->|"HTTP, same machine"| U["Uvicorn<br/>API and web pages"]
+    B["Browser"] -->|HTTPS| P["Reverse proxy<br/>HTTPS"] -->|"HTTP, same machine"| U["Uvicorn<br/>API and web pages"]
     U --> D[("PostgreSQL")]
     U -.-> R[("Redis<br/>if several workers")]
     U -->|HTTPS| A["AI provider"]
@@ -19,7 +19,7 @@ flowchart LR
 - A server with Python 3.12 or newer (tested with 3.14)
 - PostgreSQL
 - Outgoing HTTPS access to your AI provider
-- A reverse proxy, such as nginx, for HTTPS and login
+- A reverse proxy, such as nginx, for HTTPS
 - Redis, if you run more than one worker process
 
 ## Build
@@ -102,7 +102,7 @@ The backend serves the pages at `/`. They call the API at the same address, so h
 
 ## Protect access
 
-The application has no login. **Do not open it to the internet without one.** This nginx example (not part of the project) adds HTTPS and a password:
+Users sign in to the application, so passwords cross the network. **Do not open it to the internet without HTTPS**, and set `SECRET_KEY` in `.env`. This nginx example (not part of the project) adds HTTPS. Do not add `auth_basic`: it uses the same header as the application's own sign-in, which would stop working.
 
 ```nginx
 server {
@@ -110,9 +110,6 @@ server {
     server_name support.example.com;
     ssl_certificate     /etc/ssl/support.crt;
     ssl_certificate_key /etc/ssl/support.key;
-
-    auth_basic           "Support team";
-    auth_basic_user_file /etc/nginx/support.htpasswd;
 
     client_max_body_size 6m;      # uploads can be 5 MB
 
@@ -133,7 +130,7 @@ server {
 
 | Topic | Note |
 |---|---|
-| Health check | There is no health endpoint. `GET /api/llm/prompts` checks the server only. `GET /api/knowledge/documents` also uses the database |
+| Health check | There is no health endpoint. `GET /login.html` checks the server only |
 | Logs | Written to the console. Collect them with your service manager |
 | Growth | Traces, drafts and evaluation runs are never removed automatically |
 | Large lists | `GET /api/tickets` returns every ticket, and usage metrics read every trace. Both slow down as data grows |

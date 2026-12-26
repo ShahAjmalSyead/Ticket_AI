@@ -6,9 +6,13 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.exceptions import TicketNotFoundError
+from app.models.ticket import Ticket
 from app.models.user import Role, User
+from app.repositories.ticket_repository import TicketRepository
 from app.repositories.user_repository import UserRepository
 from app.services.auth_service import AuthService
+from app.services.ticket_service import TicketService
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -40,7 +44,31 @@ def require_staff(user: User = Depends(get_current_user)) -> User:
 
 
 def require_admin(user: User = Depends(get_current_user)) -> User:
-    """Admins only. Used for AI provider keys and prices."""
+    """Admins only. Used for accounts, assigning tickets, AI provider keys, prices and usage reports."""
     if user.role != Role.ADMIN:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only administrators can do this")
     return user
+
+
+def require_agent(user: User = Depends(get_current_user)) -> User:
+    """Support agents only, for actions on their own assigned tickets."""
+    if not user.takes_tickets:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only support agents can do this")
+    return user
+
+
+def require_ticket_access(
+    ticket_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> Ticket:
+    """The ticket in the address, if this user may open it (see can_access). Otherwise 404."""
+    try:
+        return TicketService(TicketRepository(db)).get_for(user, ticket_id)
+    except TicketNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+def require_staff_ticket(
+    _staff: User = Depends(require_staff), ticket: Ticket = Depends(require_ticket_access)
+) -> Ticket:
+    """The same, for staff work: admins on any ticket, agents on tickets assigned to them."""
+    return ticket

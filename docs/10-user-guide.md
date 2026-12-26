@@ -2,34 +2,34 @@
 
 Previous: [Configuration](09-configuration.md) | [Documentation home](README.md) | Next: [Security](11-security.md)
 
-This guide is for support agents and team leads. No technical knowledge is needed. The screenshots show example customers and answers from a simulated AI service.
+This guide is for support agents and administrators. No technical knowledge is needed. The screenshots show example customers and answers from a simulated AI service.
 
 ## Getting started
 
 1. Ask your administrator for the address of the application. On the computer where it runs, it is http://127.0.0.1:8000.
-2. Open it in your browser. **There is no login or registration.** The application opens on **All tickets**.
+2. Open it in your browser. Choose **User Login** (customers) or **Admin / Agent Login** (staff) and sign in. Customers can create their own account; an administrator adds staff.
 3. Use the menu on the left to move between pages. On a small screen, press **Menu**.
 
-| Menu | Pages |
-|---|---|
-| Tickets | All tickets, New ticket, Ticket analysis, Grounded replies |
-| Knowledge base | Documents, Search |
-| AI quality | Evaluation, Request traces, Usage metrics |
-| Settings | AI providers |
+| Role | First page | Other pages |
+|---|---|---|
+| Customer | My tickets | New ticket |
+| Support agent | My dashboard | Assigned tickets, New ticket, Ticket analysis, Grounded replies, Documents, Search, Request traces |
+| Administrator | Overview | All of the agent pages with every ticket, and Users and agents, Evaluation, Usage metrics, AI providers |
 
 **First use:** an administrator should [add an AI model](#ai-providers) and [upload documents](#documents). Without them the AI pages cannot help you.
 
 ## A typical ticket from start to finish
 
-1. **New ticket:** record the problem.
-2. **Ticket analysis:** see how urgent it is and what it is about.
-3. **Grounded replies:** get a draft with sources, correct it, and approve it.
-4. Copy the approved text into your email or chat program and send it. **The application does not send anything.**
-5. **All tickets:** set the status to Resolved or Closed.
+1. A customer creates a ticket, or staff record it under **New ticket**.
+2. An administrator assigns it to an agent on **Overview**, and the agent presses **Accept**.
+3. **Ticket analysis:** see how urgent it is and what it is about.
+4. **Grounded replies:** get a draft with sources, correct it, and approve it.
+5. Open the ticket, paste the approved text under **Conversation with the customer** and press **Send reply**. The customer sees it on their ticket. No email is sent.
+6. Set the status to Resolved or Closed.
 
 ## All tickets
 
-This is the main page. It lists every ticket. Click a subject to see the details.
+Administrators see every ticket here. Agents see only those assigned to them, under the name **Assigned tickets**. Click a subject to see the details.
 
 ![All tickets page with one ticket open](images/tickets.png)
 
@@ -39,7 +39,10 @@ This is the main page. It lists every ticket. Click a subject to see the details
 | See urgent or unclear cases | Tick **Escalated only** |
 | Hand a ticket to a person | Type a reason, then **Escalate to a person** |
 | Finish an escalation | **Mark as handled** |
-| Delete a ticket | **Delete ticket**, then confirm. Its drafts are deleted too, and this cannot be undone |
+| Give it to an agent (administrators) | Choose a name under **Support agent** |
+| Write to the customer | **Send reply** |
+| Write something only staff can see | **Add note** |
+| Delete a ticket (administrators) | **Delete ticket**, then confirm. Its drafts, messages, notes and history are deleted too, and this cannot be undone |
 
 Nobody is notified of an escalation, so agree in your team who checks this list.
 

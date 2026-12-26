@@ -6,11 +6,11 @@ Previous: [Troubleshooting](14-troubleshooting.md) | [Documentation home](README
 
 ## Known limitations today
 
-- No login, roles or audit log.
+- No password reset, limit on sign-in attempts, or full audit log.
 - Search compares words. It misses questions that use completely different words from the document.
 - The checks on replies compare words and figures, not meaning.
 - Nobody is notified of an escalation.
-- Replies must be copied and sent by hand.
+- Approved replies must be copied into the conversation by hand, and no email is sent.
 - The ticket list has no pages and no text search.
 - A document cannot be edited, and scanned PDFs cannot be read.
 - Model prices are not updated automatically.
@@ -24,7 +24,8 @@ Previous: [Troubleshooting](14-troubleshooting.md) | [Documentation home](README
 
 | Suggestion | Why | Where to start |
 |---|---|---|
-| Login and roles | Needed before use outside a trusted network. Would also prove who approved a reply | A user table, and a FastAPI dependency on all routers |
+| Limit on sign-in attempts | Makes guessing passwords slow | The rate limiter in `app/api/dependencies.py` |
+| Use the signed-in name on reply reviews | Proves who approved a reply | `app/api/replies.py` |
 | Fixed package versions | The same installation every time | `requirements.txt` |
 | Choose a newer default OpenAI model | `gpt-4.1-mini` is due to shut down on January 14, 2027 | `app/core/config.py`, `.env.example` |
 | Test every provider with a real key | Confirms what is now only simulated | The **Test** button, then one analysis and one reply |

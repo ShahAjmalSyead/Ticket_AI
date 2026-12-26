@@ -28,9 +28,9 @@ def test_customers_see_the_new_statuses_on_their_ticket(open_client, sample_tick
         json={"customer_name": "Ali", "customer_email": "ali@example.com", "subject": "Help", "description": "Please"},
         headers=headers,
     ).json()["id"]
-    make_user("agent@example.com", Role.SUPPORT_AGENT)
-    agent = sign_in(open_client, "agent@example.com")
-    open_client.patch(f"/api/tickets/{ticket_id}", json={"status": "Needs Information"}, headers=agent)
+    make_user("admin@example.com", Role.ADMIN)
+    admin = sign_in(open_client, "admin@example.com")
+    open_client.patch(f"/api/tickets/{ticket_id}", json={"status": "Needs Information"}, headers=admin)
 
     seen = open_client.get(f"/api/tickets/{ticket_id}", headers=headers).json()
     assert seen["status"] == "Needs Information"

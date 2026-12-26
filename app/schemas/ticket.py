@@ -65,5 +65,10 @@ class TicketResponse(BaseModel):
     suggested_response: str | None  # not checked against the knowledge base: see /assist for that
     escalated_at: datetime | None
     escalation_reason: str | None
+    assigned_to_id: int | None
+    assigned_to_name: str | None
+    assigned_at: datetime | None
+    accepted_at: datetime | None
+    resolved_at: datetime | None
     created_at: datetime
     updated_at: datetime

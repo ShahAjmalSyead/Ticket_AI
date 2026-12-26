@@ -3,6 +3,8 @@
 Run from the project folder:
     python scripts/create_staff.py --role admin --email you@company.com --name "Your Name"
 
+Add --service for the account the MCP tool server signs in with (see docs/16-agent-workflow.md).
+
 The password is typed in hidden and is never shown or stored in plain text.
 """
 
@@ -27,7 +29,10 @@ def main() -> int:
     parser.add_argument("--role", choices=["support_agent", "admin"], required=True)
     parser.add_argument("--email", required=True)
     parser.add_argument("--name", required=True)
+    parser.add_argument("--service", action="store_true", help="the MCP tool server's account, not a person")
     args = parser.parse_args()
+    if args.service and args.role != "support_agent":
+        parser.error("--service needs --role support_agent")
 
     password = getpass.getpass("Password (at least 8 characters): ")
     if len(password) < 8:
@@ -38,7 +43,7 @@ def main() -> int:
     db = SessionLocal()
     try:
         service = AuthService(UserRepository(db), settings.secret_key, settings.access_token_hours)
-        user = service.create_user(args.email, args.name, password, Role(args.role))
+        user = service.create_user(args.email, args.name, password, Role(args.role), args.service)
         print(f"Created {user.role.value} account for {user.email}")
     except EmailAlreadyRegisteredError:
         print("An account with this email already exists.")

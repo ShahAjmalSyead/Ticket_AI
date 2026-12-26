@@ -26,7 +26,7 @@ class ReplyDraft(Base):
     draft: Mapped[dict] = mapped_column(JSON)
     # The text the agent approved, which may differ from the AI draft.
     final_response: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # Typed in by the agent. The app has no login, so this name is not verified.
+    # Typed in by the agent, so it is not proof of who reviewed the draft.
     reviewed_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
     review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

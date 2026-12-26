@@ -10,7 +10,8 @@ Built with Python, FastAPI, PostgreSQL and plain HTML, CSS and JavaScript. Works
 
 ## Features
 
-- **Tickets:** create, update, close and escalate customer tickets
+- **Three roles:** separate logins and dashboards for customers, support agents and administrators
+- **Tickets:** create, assign, answer, close and escalate customer tickets
 - **AI analysis:** category, priority, sentiment and summary
 - **Grounded replies:** drafts based only on company documents, with citations and automatic checks
 - **Agent review:** edit and approve, or reject, every draft
@@ -51,9 +52,15 @@ In a second window, with `.venv` activated, load the sample documents:
 python scripts/seed_knowledge.py
 ```
 
+Create the first administrator. The password is typed in hidden:
+
+```powershell
+python scripts/create_staff.py --role admin --email you@company.com --name "Your Name"
+```
+
 Open http://127.0.0.1:8000 for the application, or http://127.0.0.1:8000/docs for the interactive API page. The [installation guide](docs/04-installation-and-setup.md) explains each step, and covers Linux and macOS.
 
-> **Security:** the application has no login. Run it only on your own computer or a trusted network. See [Security](docs/11-security.md).
+> **Security:** users sign in, and the server checks their role on every request. It does not provide HTTPS itself, so add it before use on a network. See [Security](docs/11-security.md).
 
 ## Documentation
 
@@ -82,4 +89,4 @@ Open http://127.0.0.1:8000 for the application, or http://127.0.0.1:8000/docs fo
 pytest
 ```
 
-The 378 tests need no database and no API key, and make no paid AI calls.
+The tests need no database and no API key, and make no paid AI calls.

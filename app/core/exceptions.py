@@ -28,6 +28,35 @@ class TicketNotFoundError(Exception):
         super().__init__(f"Ticket {ticket_id} not found")
 
 
+class TicketAlreadyAcceptedError(Exception):
+    """Raised when an agent accepts a ticket for the second time."""
+
+    def __init__(self, ticket_id: int):
+        super().__init__(f"Ticket {ticket_id} is already accepted")
+
+
+class UserNotFoundError(Exception):
+    """Raised when an account ID does not exist."""
+
+    def __init__(self, user_id: int):
+        super().__init__(f"Account {user_id} not found")
+
+
+class AgentNotAvailableError(Exception):
+    """Raised when a ticket is assigned to an account that is not an active support agent."""
+
+    def __init__(self):
+        super().__init__("Choose an active support agent")
+
+
+class AccountChangeRefusedError(Exception):
+    """Raised when an account change would lock someone out or break a service."""
+
+
+class WrongLoginOptionError(Exception):
+    """Raised when a customer uses the staff login, or staff use the customer login."""
+
+
 class AIProviderError(Exception):
     """Raised when the AI provider fails or returns an unusable response.
 

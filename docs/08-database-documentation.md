@@ -13,6 +13,9 @@ Previous: [API documentation](07-api-documentation.md) | [Documentation home](RE
 ```mermaid
 erDiagram
     tickets ||--o{ reply_drafts : "has"
+    tickets ||--o{ ticket_messages : "has"
+    tickets ||--o{ ticket_events : "has"
+    users |o--o{ tickets : "is assigned"
     knowledge_documents ||--o{ knowledge_chunks : "is split into"
     knowledge_chunks ||--o| knowledge_embeddings : "has"
     llm_providers ||--o{ llm_provider_configs : "offers"
@@ -102,6 +105,8 @@ The diagram shows the main columns. All columns are listed below.
 | From | To | Type | When the parent is deleted |
 |---|---|---|---|
 | `reply_drafts.ticket_id` | `tickets.id` | Many to one | Drafts are deleted |
+| `ticket_messages.ticket_id`, `ticket_events.ticket_id`, `ticket_notes.ticket_id` | `tickets.id` | Many to one | They are deleted |
+| `tickets.assigned_to_id` | `users.id` | Many to one | The ticket becomes unassigned |
 | `knowledge_chunks.document_id` | `knowledge_documents.id` | Many to one | Passages are deleted |
 | `knowledge_embeddings.chunk_id` | `knowledge_chunks.id` | One to one | The vector is deleted |
 | `llm_provider_configs.provider` | `llm_providers.slug` | Many to one | Refused while models exist |
@@ -109,6 +114,27 @@ The diagram shows the main columns. All columns are listed below.
 ## Tables
 
 "Optional" means the column may be empty (`NULL`). All `id` columns are integers that count up. Times are stored with a time zone.
+
+### `users`
+
+| Column | Type | Optional | Description |
+|---|---|---|---|
+| `id` | INTEGER | No | Primary key |
+| `email` | VARCHAR(255) | No | Unique |
+| `full_name` | VARCHAR(100) | No | |
+| `password_hash` | VARCHAR(300) | No | PBKDF2-SHA256 with a random salt |
+| `role` | ENUM `role` | No | `CUSTOMER`, `SUPPORT_AGENT` or `ADMIN` |
+| `is_active` | BOOLEAN | No | A deactivated account cannot sign in |
+| `is_service` | BOOLEAN | No | True for the account of the MCP tool server |
+| `created_at` | TIMESTAMPTZ | No | |
+
+### `ticket_messages`
+
+The conversation both sides see: `id`, `ticket_id`, `from_staff`, `author_id`, `author_name`, `body`, `created_at`.
+
+### `ticket_events`
+
+The history of a ticket: `id`, `ticket_id`, `kind` (`created`, `status`, `assigned`, `unassigned`, `accepted`), `detail`, `actor_id`, `actor_name`, `created_at`.
 
 ### `tickets`
 
@@ -128,6 +154,10 @@ The diagram shows the main columns. All columns are listed below.
 | `suggested_response` | TEXT | Yes | First draft from the analysis, not checked |
 | `escalated_at` | TIMESTAMPTZ | Yes | Set while the ticket waits for a person |
 | `escalation_reason` | VARCHAR(500) | Yes | |
+| `owner_id` | INTEGER | Yes | The customer account that opened the ticket. Empty if staff recorded it |
+| `assigned_to_id` | INTEGER | Yes | The support agent working on it |
+| `assigned_at`, `accepted_at` | TIMESTAMPTZ | Yes | When it was assigned, and when that agent accepted it |
+| `resolved_at` | TIMESTAMPTZ | Yes | When it was resolved or closed. Emptied if it is reopened. Tickets finished before this column existed have none |
 | `created_at`, `updated_at` | TIMESTAMPTZ | No | |
 
 ### `reply_drafts`

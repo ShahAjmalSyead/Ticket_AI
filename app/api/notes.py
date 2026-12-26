@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.api.access import require_staff
+from app.api.access import require_staff, require_staff_ticket
 from app.core.database import get_db
 from app.core.exceptions import TicketNotFoundError
 from app.models.user import User
@@ -11,7 +11,9 @@ from app.repositories.workflow_repository import WorkflowRunRepository
 from app.schemas.note import NoteCreate, NoteResponse
 from app.services.note_service import NoteService
 
-router = APIRouter(prefix="/api/tickets/{ticket_id}", tags=["ticket notes"], dependencies=[Depends(require_staff)])
+router = APIRouter(
+    prefix="/api/tickets/{ticket_id}", tags=["ticket notes"], dependencies=[Depends(require_staff_ticket)]
+)
 
 
 def get_note_service(db: Session = Depends(get_db)) -> NoteService:

@@ -11,7 +11,7 @@ Support agents record customer problems as *tickets*. An AI model then helps in 
 1. **Ticket analysis** sorts the ticket: category, priority, sentiment, a short summary, and whether a person should take over.
 2. **Grounded replies** drafts an answer using only the company's own documents, and shows which document each statement came from.
 
-**The AI never sends anything to a customer.** A support agent reads every draft and approves or rejects it. The application contains no code that sends email or messages.
+**The AI never sends anything to a customer.** A support agent reads every draft and approves or rejects it. Agents write to customers themselves, in the conversation on the ticket. The application sends no email.
 
 ## Problems it solves
 
@@ -52,12 +52,12 @@ Support agents record customer problems as *tickets*. An AI model then helps in 
 
 | User | What they do |
 |---|---|
-| Support agents | Record tickets, read the AI analysis, review and approve replies |
-| Support leads | Watch the escalated list, maintain the company documents |
-| Administrators | Set up AI providers, check cost, errors and quality |
+| Customers | Create tickets, follow their status, and write with support |
+| Support agents | Accept the tickets assigned to them, read the AI analysis, answer customers |
+| Administrators | Assign tickets, manage accounts, set up AI providers, check cost, errors and quality |
 | Developers | Extend the application or use its API |
 
-The application has no user accounts or roles, so these are ways of working, not permissions. Anyone who can open the application can do everything. See [Security](11-security.md).
+The first three are account roles, and the server enforces them. See [Security](11-security.md#authentication-and-authorization).
 
 ## Project history
 

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.api.access import require_staff
+from app.api.access import require_staff, require_staff_ticket, require_ticket_access
 from app.api.dependencies import enforce_rate_limit, get_cache_dependency, get_embedder
 from app.api.tickets import get_ai_provider
 from app.core.config import settings
@@ -13,6 +13,7 @@ from app.core.exceptions import (
 )
 from app.integrations.base import AIProvider
 from app.models.user import User
+from app.models.workflow import WorkflowRun
 from app.repositories.knowledge_repository import KnowledgeRepository
 from app.schemas.workflow import WorkflowDecisionRequest
 from app.services.cache import CacheBackend
@@ -24,6 +25,14 @@ from app.workflows.graph import build_graph
 from app.workflows.mcp_client import MCPToolClient
 
 router = APIRouter(prefix="/api/workflows", tags=["agent workflows"], dependencies=[Depends(require_staff)])
+
+
+def require_run_access(run_id: str, user: User = Depends(require_staff), db: Session = Depends(get_db)) -> None:
+    """A run can be opened by whoever may open its ticket. For anyone else it does not exist."""
+    run = db.get(WorkflowRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=str(WorkflowRunNotFoundError(run_id)))
+    require_ticket_access(run.ticket_id, user, db)
 
 
 def get_tool_client() -> MCPToolClient:
@@ -45,7 +54,11 @@ def get_workflow_service(
     return WorkflowService(graph, db)
 
 
-@router.post("/tickets/{ticket_id}", status_code=status.HTTP_201_CREATED, dependencies=[Depends(enforce_rate_limit)])
+@router.post(
+    "/tickets/{ticket_id}",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_staff_ticket), Depends(enforce_rate_limit)],
+)
 def start_workflow(ticket_id: int, service: WorkflowService = Depends(get_workflow_service)):
     """Start the agents on a ticket. The run stops at the approval step if it proposes any actions."""
     try:
@@ -54,7 +67,7 @@ def start_workflow(ticket_id: int, service: WorkflowService = Depends(get_workfl
         raise HTTPException(status_code=404, detail=str(exc))
 
 
-@router.get("/{run_id}")
+@router.get("/{run_id}", dependencies=[Depends(require_run_access)])
 def get_workflow(run_id: str, service: WorkflowService = Depends(get_workflow_service)):
     try:
         return service.snapshot(run_id)
@@ -62,7 +75,7 @@ def get_workflow(run_id: str, service: WorkflowService = Depends(get_workflow_se
         raise HTTPException(status_code=404, detail=str(exc))
 
 
-@router.post("/{run_id}/decision")
+@router.post("/{run_id}/decision", dependencies=[Depends(require_run_access)])
 def decide_workflow(
     run_id: str,
     body: WorkflowDecisionRequest,
@@ -70,6 +83,8 @@ def decide_workflow(
     service: WorkflowService = Depends(get_workflow_service),
 ):
     """A support agent approves or rejects the proposed actions. The run then resumes from its checkpoint."""
+    if user.is_service:
+        raise HTTPException(status_code=403, detail="Only a person can approve or reject a workflow run")
     try:
         return service.decide(run_id, body.decision, user.id)
     except WorkflowRunNotFoundError as exc:

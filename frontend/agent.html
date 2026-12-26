@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent dashboard | AI Customer Support Tickets</title>
+  <link rel="stylesheet" href="css/app.css" />
+  <script type="module" src="js/layout.js"></script>
+  <script type="module" src="js/pages/agent.js"></script>
+</head>
+<body>
+  <header id="sidebar"></header>
+
+  <main>
+    <div class="page-head">
+      <h1>Agent dashboard</h1>
+      <p>The tickets assigned to you, and your own results.</p>
+    </div>
+
+    <section>
+      <div class="section-head">
+        <h2>My performance</h2>
+        <button class="secondary" id="refresh-btn" type="button">Refresh</button>
+      </div>
+      <div id="performance" class="tiles"></div>
+      <div id="page-message" class="message" role="status"></div>
+    </section>
+
+    <section>
+      <h2>Waiting for you to accept</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Ticket</th><th>Customer</th><th>Status</th><th>Assigned</th><th></th></tr></thead>
+          <tbody id="waiting-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>In work</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Ticket</th><th>Customer</th><th>Status</th><th>Priority</th><th>Last update</th></tr></thead>
+          <tbody id="active-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>History</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Ticket</th><th>Customer</th><th>Status</th><th>Finished</th></tr></thead>
+          <tbody id="finished-rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -177,7 +177,7 @@ $("draft-section").addEventListener("submit", async (e) => {
       if (selectedId !== id) return;
       hideDraft();
       showMessage("page-message", approve
-        ? "Reply approved. It has not been sent: copy it from the review history and send it to the customer."
+        ? "Reply approved. It has not been sent: copy it from the review history and send it on the ticket page."
         : "Draft rejected.", "ok");
       await loadReplies(id);
     } catch (err) {

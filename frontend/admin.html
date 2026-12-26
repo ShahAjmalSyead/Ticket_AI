@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin dashboard | AI Customer Support Tickets</title>
+  <link rel="stylesheet" href="css/app.css" />
+  <script type="module" src="js/layout.js"></script>
+  <script type="module" src="js/pages/admin.js"></script>
+</head>
+<body>
+  <header id="sidebar"></header>
+
+  <main>
+    <div class="page-head">
+      <h1>Admin dashboard</h1>
+      <p>All ticket activity, and the work of each support agent.</p>
+    </div>
+
+    <section>
+      <div class="section-head">
+        <h2>Tickets</h2>
+        <button class="secondary" id="refresh-btn" type="button">Refresh</button>
+      </div>
+      <div id="totals" class="tiles"></div>
+      <div id="page-message" class="message" role="status"></div>
+    </section>
+
+    <div class="columns">
+      <section>
+        <h2>By status</h2>
+        <div id="by-status"></div>
+      </section>
+      <section>
+        <h2>New tickets per day, last 14 days (UTC)</h2>
+        <div id="per-day" class="day-chart"></div>
+      </section>
+      <section>
+        <h2>By AI priority</h2>
+        <div id="by-priority"></div>
+      </section>
+      <section>
+        <h2>By AI category</h2>
+        <div id="by-category"></div>
+      </section>
+    </div>
+
+    <section>
+      <div class="section-head">
+        <h2>Unassigned tickets</h2>
+        <a href="index.html">All tickets</a>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Ticket</th><th>Customer</th><th>Status</th><th>Created</th><th>Assign to</th></tr></thead>
+          <tbody id="unassigned-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>Support agents</h2>
+        <a href="users.html">Manage accounts</a>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Agent</th><th>Active</th><th>Not accepted yet</th><th>Finished</th><th>Finished in 7 days</th><th>Average time to finish</th><th>Messages sent</th></tr></thead>
+          <tbody id="agent-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>Recent activity</h2>
+      <ul id="activity" class="timeline"></ul>
+    </section>
+  </main>
+</body>
+</html>

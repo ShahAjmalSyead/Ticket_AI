@@ -81,13 +81,16 @@ Start with the exact message on screen, then look at the window where the server
 ## FAQ
 
 **Does the application send replies to customers?**
-No. It only records approvals. Copy the approved text into your own email or chat program.
+Not by itself. An agent copies the approved text into the conversation on the ticket, where the customer reads it. No email is sent.
 
 **Can I use it without an AI provider?**
 Tickets, documents and search work. Analysis, grounded replies and evaluation do not.
 
 **How do I log in?**
-There is no login. See [Security](11-security.md).
+Customers use **User Login** and can create their own account. Staff use **Admin / Agent Login**. Create the first administrator with `python scripts/create_staff.py --role admin --email you@company.com --name "Your Name"`.
+
+**Why is everyone signed out after a restart?**
+`SECRET_KEY` is empty in `.env`, so a new one is made at each start. Set it to stay signed in.
 
 **Where are my saved API keys?**
 In your database, encrypted.

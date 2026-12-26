@@ -43,6 +43,15 @@ def test_every_signed_in_page_is_in_the_navigation_once():
     assert sorted(re.findall(r'\["([\w-]+\.html)"', navigation)) == SIGNED_IN_PAGES
 
 
+def test_each_role_only_gets_its_own_pages():
+    navigation = (FRONTEND_DIR / "js" / "layout.js").read_text(encoding="utf-8")
+    roles = dict(re.findall(r'\["([\w-]+\.html)", .*, (\w+)\]', navigation))
+
+    assert {page for page, who in roles.items() if who in ("CUSTOMER", "EVERYONE")} == {"my-tickets.html", "new-ticket.html"}
+    assert {"admin.html", "users.html", "settings.html"} <= {page for page, who in roles.items() if who == "ADMIN"}
+    assert roles["agent.html"] == "AGENT"
+
+
 def test_scripts_have_a_javascript_type(client):
     # Browsers refuse to run a module script that is served with any other type.
     assert "javascript" in client.get("/js/layout.js").headers["content-type"]

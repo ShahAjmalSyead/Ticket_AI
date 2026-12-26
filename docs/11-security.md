@@ -2,13 +2,34 @@
 
 Previous: [User guide](10-user-guide.md) | [Documentation home](README.md) | Next: [Testing](12-testing.md)
 
-> **Important:** the application has **no login**. Anyone who can open it can read all customer data, change settings and use the AI keys at your cost. Run it only on your own computer or a trusted network, or put a login in front of it. See [Deployment](13-deployment.md#protect-access).
+> **Important:** users sign in, but the application does not provide HTTPS. Without it, passwords can be read on the network. Add HTTPS before use outside your own computer. See [Deployment](13-deployment.md#protect-access).
 
 This document first lists what exists, then what does not.
 
 ## Authentication and authorization
 
-Not implemented. There are no users, passwords, sessions, roles or API tokens. The agent name on a review is typed in and is not proof of who approved it.
+Passwords are stored as salted PBKDF2-SHA256 hashes. After sign-in, the browser sends a signed token that expires after `ACCESS_TOKEN_HOURS`. The role is **not** in the token: the server reads the account from the database on every request, so a role change or deactivation works at once.
+
+| | Customer | Support agent | Administrator |
+|---|---|---|---|
+| Tickets they can open | Their own | Assigned to them | All |
+| Conversation with the other side | Yes | Yes | Yes |
+| Status, escalation, AI tools, internal notes | No | Yes | Yes |
+| Accept a ticket, own performance | No | Yes | No |
+| Assign and delete tickets, statistics | No | No | Yes |
+| Accounts and roles | No | No | Yes |
+| Documents and search | No | Yes | Yes |
+| Request traces | No | Their tickets | All |
+| Evaluation, usage metrics, prices, AI providers | No | No | Yes |
+
+- The rules are dependencies in `app/api/access.py`, and `can_access` in `app/services/ticket_service.py` decides who may open a ticket. The pages hide what a role cannot use, but only for clarity.
+- A ticket you may not open gives the same `404` as one that does not exist.
+- Sign-up always creates a customer. The first administrator is made with `scripts/create_staff.py` on the server. After that, administrators create staff on **Users and agents**.
+- Administrators cannot change their own role or deactivate themselves, so one working administrator always remains.
+- When an agent is deactivated or gets another role, their unfinished tickets become unassigned.
+- The MCP tool server has its own account, made with `--service`. It can open every ticket, but cannot approve changes, write to customers or be assigned tickets.
+
+The agent name on a reply review is typed in, and is not proof of who approved it.
 
 ## API keys
 
@@ -70,12 +91,12 @@ Customer data in the database is not encrypted by the application. How the AI pr
 
 | Missing | Consequence |
 |---|---|
-| Login and roles | Everyone who can connect has full access |
+| Limit on sign-in attempts | Passwords can be guessed without a pause. Add a limit in the proxy |
+| Password reset and email confirmation | A forgotten password needs a new account |
 | HTTPS | Must be provided by a proxy |
-| CSRF protection | A malicious website opened by an agent could trigger requests that need no body, such as starting an evaluation |
 | Rate limits on other endpoints | Tickets and uploads can be created without limit |
 | Security headers | Must be set by a proxy |
-| Audit log | Only reply reviews record a name and time |
+| Full audit log | The ticket history records creation, status, assignment and acceptance. Account changes and deletions are not recorded |
 | Automatic deletion of old data | Customer data stays until it is deleted |
 | Special handling of instructions hidden in tickets or documents | The review step is the safeguard |
 | Virus scanning of uploads | Upload only trusted files |

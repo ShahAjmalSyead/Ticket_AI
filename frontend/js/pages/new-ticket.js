@@ -14,6 +14,8 @@ async function fillFromAccount() {
 }
 
 if (customer) {
+  $("page-note").textContent = "Describe your problem. Our support team will reply on the ticket.";
+  $("analyze-link").hidden = $("assist-link").hidden = true;  // AI tools are for staff
   fillFromAccount().catch(err => showMessage("create-message", err.message, "error"));
 }
 
@@ -31,7 +33,7 @@ form.addEventListener("submit", (e) => {
       form.reset();
       if (customer) await fillFromAccount();  // reset() clears the read-only fields too
       showMessage("create-message", `Ticket #${ticket.id} created.`, "ok");
-      $("open-link").href = `index.html?ticket=${ticket.id}`;
+      $("open-link").href = `${customer ? "my-tickets.html" : "index.html"}?ticket=${ticket.id}`;
       $("analyze-link").href = `analyze.html?ticket=${ticket.id}`;
       $("assist-link").href = `assist.html?ticket=${ticket.id}`;
       $("next-steps").hidden = false;

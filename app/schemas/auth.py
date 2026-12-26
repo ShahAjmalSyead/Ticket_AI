@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.models.user import Role
@@ -12,12 +14,14 @@ class RegisterRequest(BaseModel):
 
 
 class StaffCreate(RegisterRequest):
-    role: Role = Field(default=Role.SUPPORT_AGENT)
+    role: Literal[Role.SUPPORT_AGENT, Role.ADMIN] = Role.SUPPORT_AGENT
 
 
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
+    # Which login option was used on the page. Programs that call the API can leave it out.
+    portal: Literal["customer", "staff"] | None = None
 
 
 class TokenResponse(BaseModel):

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.api.access import require_staff
+from app.api.access import require_staff_ticket
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -16,7 +16,7 @@ from app.schemas.reply import ReplyApproval, ReplyDraftResponse, ReplyRejection
 from app.services.reply_review_service import ReplyReviewService
 
 router = APIRouter(
-    prefix="/api/tickets/{ticket_id}/replies", tags=["reply review"], dependencies=[Depends(require_staff)]
+    prefix="/api/tickets/{ticket_id}/replies", tags=["reply review"], dependencies=[Depends(require_staff_ticket)]
 )
 
 

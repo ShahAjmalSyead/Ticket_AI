@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.api.access import get_current_user, require_staff
+from app.api.access import get_current_user, require_admin, require_staff_ticket, require_ticket_access
 from app.api.dependencies import enforce_rate_limit, get_cache_dependency, get_embedder
 from app.api.replies import get_reply_review_service
 from app.core.config import settings
@@ -19,6 +19,7 @@ from app.core.exceptions import (
     TicketNotFoundError,
 )
 from app.integrations.base import AIProvider
+from app.models.ticket import Ticket
 from app.models.user import User
 from app.integrations.factory import build_provider, wrap_with_resilience
 from app.repositories.knowledge_repository import KnowledgeRepository
@@ -79,11 +80,6 @@ def _view(user: User, ticket) -> TicketResponse | CustomerTicketResponse:
     return CustomerTicketResponse.model_validate(ticket)
 
 
-def _scope(user: User) -> int | None:
-    """None means every ticket (staff). Customers only ever get their own."""
-    return None if user.is_staff else user.id
-
-
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_ticket(
     data: TicketCreate | CustomerTicketCreate,
@@ -94,6 +90,7 @@ def create_ticket(
 
     A customer's ticket always uses the name and email of their own account, whatever the request
     contains, and is linked to their user ID. Staff must give the customer's name and email.
+    A ticket recorded by a support agent is assigned to that agent.
     """
     if not user.is_staff:
         account_data = TicketCreate(
@@ -102,13 +99,13 @@ def create_ticket(
             subject=data.subject,
             description=data.description,
         )
-        return _view(user, service.create_ticket(account_data, owner_id=user.id))
+        return _view(user, service.create_ticket(account_data, owner_id=user.id, actor=user))
     if not isinstance(data, TicketCreate):
         raise HTTPException(
             status_code=422,
             detail="Staff must give the customer's name and email",
         )
-    return _view(user, service.create_ticket(data))
+    return _view(user, service.create_ticket(data, actor=user))
 
 
 @router.get("")
@@ -117,43 +114,41 @@ def list_tickets(
     user: User = Depends(get_current_user),
     service: TicketService = Depends(get_ticket_service),
 ):
-    """Staff: every ticket. Customers: only their own. escalated=true lists only those waiting for a person."""
-    return [_view(user, t) for t in service.list_tickets(escalated, _scope(user))]
+    """Admins: every ticket. Agents: those assigned to them. Customers: only their own.
+
+    escalated=true lists only those waiting for a person.
+    """
+    return [_view(user, t) for t in service.list_for(user, escalated)]
 
 
 @router.get("/{ticket_id}")
-def get_ticket(
+def get_ticket(user: User = Depends(get_current_user), ticket: Ticket = Depends(require_ticket_access)):
+    return _view(user, ticket)
+
+
+@router.patch("/{ticket_id}", response_model=TicketResponse, dependencies=[Depends(require_staff_ticket)])
+def update_ticket(
     ticket_id: int,
+    data: TicketUpdate,
     user: User = Depends(get_current_user),
     service: TicketService = Depends(get_ticket_service),
 ):
     try:
-        return _view(user, service.get_ticket(ticket_id, _scope(user)))
+        return service.update_ticket(ticket_id, data, user)
     except TicketNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
 
-@router.patch("/{ticket_id}", response_model=TicketResponse, dependencies=[Depends(require_staff)])
-def update_ticket(
-    ticket_id: int,
-    data: TicketUpdate,
-    service: TicketService = Depends(get_ticket_service),
-):
-    try:
-        return service.update_ticket(ticket_id, data)
-    except TicketNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
-
-
-@router.delete("/{ticket_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_staff)])
+@router.delete("/{ticket_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_admin)])
 def delete_ticket(ticket_id: int, service: TicketService = Depends(get_ticket_service)):
+    """Admins only. Its messages, notes, replies and history are deleted too."""
     try:
         service.delete_ticket(ticket_id)
     except TicketNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
 
-@router.post("/{ticket_id}/escalation", response_model=TicketResponse, dependencies=[Depends(require_staff)])
+@router.post("/{ticket_id}/escalation", response_model=TicketResponse, dependencies=[Depends(require_staff_ticket)])
 def escalate_ticket(
     ticket_id: int, data: TicketEscalation, service: TicketService = Depends(get_ticket_service)
 ):
@@ -164,7 +159,7 @@ def escalate_ticket(
         raise HTTPException(status_code=404, detail=str(exc))
 
 
-@router.delete("/{ticket_id}/escalation", response_model=TicketResponse, dependencies=[Depends(require_staff)])
+@router.delete("/{ticket_id}/escalation", response_model=TicketResponse, dependencies=[Depends(require_staff_ticket)])
 def resolve_escalation(ticket_id: int, service: TicketService = Depends(get_ticket_service)):
     """Record that a person has handled the ticket."""
     try:
@@ -176,7 +171,7 @@ def resolve_escalation(ticket_id: int, service: TicketService = Depends(get_tick
 @router.post(
     "/{ticket_id}/analyze",
     response_model=TicketResponse,
-    dependencies=[Depends(require_staff), Depends(enforce_rate_limit)],
+    dependencies=[Depends(require_staff_ticket), Depends(enforce_rate_limit)],
 )
 def analyze_ticket(
     ticket_id: int,
@@ -231,7 +226,7 @@ def _load_ticket_or_404(db: Session, ticket_id: int):
 @router.post(
     "/{ticket_id}/assist",
     response_model=AssistResponse,
-    dependencies=[Depends(require_staff), Depends(enforce_rate_limit)],
+    dependencies=[Depends(require_staff_ticket), Depends(enforce_rate_limit)],
 )
 def assist_ticket(
     ticket_id: int,
@@ -259,7 +254,7 @@ def assist_ticket(
 
 @router.post(
     "/{ticket_id}/assist/stream",
-    dependencies=[Depends(require_staff), Depends(enforce_rate_limit)],
+    dependencies=[Depends(require_staff_ticket), Depends(enforce_rate_limit)],
 )
 def assist_ticket_stream(
     ticket_id: int,

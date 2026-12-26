@@ -1,0 +1,103 @@
+import {
+  $, ADMIN_API, FINISHED, TICKETS_API, agentOptions, badge, clearMessage, dateTime, esc, hours, loadAgents, request,
+  showMessage, statusBadge, tiles, whileBusy,
+} from "../common.js";
+
+async function load() {
+  clearMessage("page-message");
+  try {
+    const [data, tickets, agents] = await Promise.all([
+      request("GET", `${ADMIN_API}/dashboard`), request("GET", TICKETS_API), loadAgents(),
+    ]);
+    render(data);
+    renderUnassigned(tickets.filter(t => !t.assigned_to_id && !FINISHED.includes(t.status)), agents);
+  } catch (err) {
+    showMessage("page-message", err.message, "error");
+  }
+}
+
+// One bar per row. The number is always written out, so the bar length is never the only way to read it.
+function bars(items) {
+  const largest = Math.max(1, ...items.map(i => i.count));
+  return items.map(({ label, count }) => `
+    <div class="chart-row" title="${esc(label)}: ${count}">
+      <span>${esc(label)}</span>
+      <div class="chart-track">${count ? `<div class="chart-bar" style="width:${(count / largest) * 100}%"></div>` : ""}</div>
+      <strong>${count}</strong>
+    </div>`).join("") || `<p class="muted">No tickets yet.</p>`;
+}
+
+function dayChart(days) {
+  const largest = Math.max(1, ...days.map(d => d.count));
+  return days.map(({ day, count }) => {
+    const label = new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
+    return `
+      <div class="day" title="${esc(label)}: ${count}">
+        <span class="day-count">${count || ""}</span>
+        <div class="day-bar" style="height:${count ? Math.max(4, (count / largest) * 100) : 1}px"></div>
+        <span class="day-label">${esc(label)}</span>
+      </div>`;
+  }).join("");
+}
+
+function render(d) {
+  $("totals").innerHTML = tiles([
+    ["All tickets", d.total],
+    ["Active", d.active],
+    ["Active and unassigned", d.unassigned],
+    ["Escalated", d.escalated],
+    ["Average time to finish", hours(d.average_resolution_hours)],
+    ["Customers", d.customers],
+  ]);
+  $("by-status").innerHTML = bars(d.by_status);
+  $("by-priority").innerHTML = bars(d.by_priority);
+  $("by-category").innerHTML = bars(d.by_category);
+  $("per-day").innerHTML = dayChart(d.created_per_day);
+  $("agent-rows").innerHTML = d.agents.map(a => `
+    <tr>
+      <td>${esc(a.full_name)} ${a.is_active ? "" : badge("Deactivated", "bad")}</td>
+      <td>${a.active}</td>
+      <td>${a.waiting_acceptance}</td>
+      <td>${a.finished}</td>
+      <td>${a.finished_last_7_days}</td>
+      <td>${esc(hours(a.average_resolution_hours))}</td>
+      <td>${a.replies_sent}</td>
+    </tr>`).join("") ||
+    `<tr><td colspan="7" class="muted">No support agents yet. <a href="users.html">Add the first one</a>.</td></tr>`;
+  $("activity").innerHTML = d.recent_activity.map(e => `
+    <li><a href="index.html?ticket=${e.ticket_id}">Ticket #${e.ticket_id}</a>: ${esc(e.detail)}
+      <span class="muted">${e.actor_name ? `by ${esc(e.actor_name)}` : ""} · ${esc(dateTime(e.created_at))}</span></li>`).join("") ||
+    `<li class="muted">No activity recorded yet.</li>`;
+}
+
+function renderUnassigned(tickets, agents) {
+  $("unassigned-rows").innerHTML = tickets.map(t => `
+    <tr>
+      <td><a href="index.html?ticket=${t.id}">#${t.id} ${esc(t.subject)}</a></td>
+      <td>${esc(t.customer_name)}</td>
+      <td>${statusBadge(t.status)} ${t.escalated_at ? badge("Escalated", "warn") : ""}</td>
+      <td>${esc(dateTime(t.created_at))}</td>
+      <td><select data-ticket="${t.id}" aria-label="Assign ticket ${t.id}" ${agents.length ? "" : "disabled"}>
+        ${agentOptions(agents, null, agents.length ? "Choose an agent" : "No active agents")}
+      </select></td>
+    </tr>`).join("") || `<tr><td colspan="5" class="muted">Every active ticket has an agent.</td></tr>`;
+}
+
+$("unassigned-rows").addEventListener("change", async (e) => {
+  const select = e.target;
+  const agent = select.selectedOptions[0].textContent;
+  if (!select.value) return;
+  select.disabled = true;
+  try {
+    await request("PUT", `${ADMIN_API}/tickets/${select.dataset.ticket}/assignment`, { agent_id: Number(select.value) });
+    await load();
+    showMessage("page-message", `Ticket #${select.dataset.ticket} assigned to ${agent}.`, "ok");
+  } catch (err) {
+    select.disabled = false;
+    select.value = "";
+    showMessage("page-message", err.message, "error");
+  }
+});
+$("refresh-btn").addEventListener("click", (e) => whileBusy(e.target, load));
+
+load();

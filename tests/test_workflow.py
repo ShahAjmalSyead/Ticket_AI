@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.api.tickets import get_ai_provider
 from app.api.workflows import get_tool_client
@@ -278,6 +279,16 @@ def test_the_supervisor_asks_for_analysis_once_there_is_evidence():
 def test_the_supervisor_stops_with_a_failure_when_something_went_wrong():
     result = supervise({"error": "boom", "evidence": [{"chunk_id": 1}], "analysis": None})
     assert (result["next_step"], result["status"]) == ("stop", "failed")
+
+
+def test_checkpoint_storage_is_prepared_at_startup_not_during_a_request(monkeypatch):
+    """On PostgreSQL, preparing it inside a request waits for that request's own transaction, forever."""
+    prepared = []
+    monkeypatch.setattr("app.main.init_database", lambda engine: None)
+    monkeypatch.setattr("app.main.get_checkpointer", lambda: prepared.append(True))
+
+    with TestClient(app):  # "with" runs the startup code
+        assert prepared == [True]
 
 
 # ---- Making the approved changes through the MCP tools ----
