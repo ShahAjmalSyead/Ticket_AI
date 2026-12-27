@@ -1,14 +1,22 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.access import require_staff, require_staff_ticket, require_ticket_access
 from app.api.dependencies import enforce_rate_limit, get_cache_dependency, get_embedder
-from app.api.tickets import get_ai_provider
+from app.api.tickets import get_ai_provider, sse
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.exceptions import (
     TicketNotFoundError,
+    TooManyPlanChangesError,
+    WorkflowBusyError,
+    WorkflowCannotContinueError,
     WorkflowNotAwaitingDecisionError,
+    WorkflowPlanChangedError,
     WorkflowRunNotFoundError,
 )
 from app.integrations.base import AIProvider
@@ -23,6 +31,8 @@ from app.services.workflow_service import WorkflowService
 from app.workflows.checkpoints import get_checkpointer
 from app.workflows.graph import build_graph
 from app.workflows.mcp_client import MCPToolClient
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/workflows", tags=["agent workflows"], dependencies=[Depends(require_staff)])
 
@@ -65,6 +75,40 @@ def start_workflow(ticket_id: int, service: WorkflowService = Depends(get_workfl
         return service.start(ticket_id)
     except TicketNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+    except WorkflowBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@router.post(
+    "/tickets/{ticket_id}/stream", dependencies=[Depends(require_staff_ticket), Depends(enforce_rate_limit)]
+)
+def start_workflow_stream(ticket_id: int, service: WorkflowService = Depends(get_workflow_service)):
+    """The same as starting a run, sent as server-sent events.
+
+    Events: log (one line for each step, as it happens), done (the whole run), or error.
+    """
+
+    try:
+        service.check_can_start(ticket_id)
+    except WorkflowBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+    def events():
+        # The 200 status is already sent by now, so a failure has to be reported as an event.
+        steps = service.start_steps(ticket_id)
+        try:
+            while True:
+                try:
+                    yield sse("log", next(steps))
+                except StopIteration as finished:
+                    yield sse("done", jsonable_encoder(finished.value))
+                    return
+        except Exception as exc:
+            logger.error("Streamed workflow failed: %s", type(exc).__name__)
+            yield sse("error", {"detail": "The workflow could not be finished. Please try again."})
+
+    headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    return StreamingResponse(events(), media_type="text/event-stream", headers=headers)
 
 
 @router.get("/{run_id}", dependencies=[Depends(require_run_access)])
@@ -82,12 +126,41 @@ def decide_workflow(
     user: User = Depends(require_staff),
     service: WorkflowService = Depends(get_workflow_service),
 ):
-    """A support agent approves or rejects the proposed actions. The run then resumes from its checkpoint."""
+    """Approve or reject the proposed actions, or ask for changes. The run then resumes from its checkpoint.
+
+    Asking for changes makes a new plan, which waits for a decision again. Nothing is changed until a plan is approved.
+    """
     if user.is_service:
-        raise HTTPException(status_code=403, detail="Only a person can approve or reject a workflow run")
+        raise HTTPException(status_code=403, detail="Only a person can decide on a workflow run")
     try:
-        return service.decide(run_id, body.decision, user.id)
+        return service.decide(run_id, body.decision, user, body.note, body.plan_version)
     except WorkflowRunNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
-    except WorkflowNotAwaitingDecisionError as exc:
+    except (
+        WorkflowBusyError,
+        WorkflowNotAwaitingDecisionError,
+        WorkflowPlanChangedError,
+        TooManyPlanChangesError,
+    ) as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@router.post("/{run_id}/continue", dependencies=[Depends(require_run_access), Depends(enforce_rate_limit)])
+def continue_workflow(
+    run_id: str,
+    user: User = Depends(require_staff),
+    service: WorkflowService = Depends(get_workflow_service),
+):
+    """Continue a run that was cut short by a restart, or that failed because the AI or the tool server was down.
+
+    It goes on from the last saved step. Changes that were already made are not made again, and a plan that
+    nobody approved still needs a decision.
+    """
+    if user.is_service:
+        raise HTTPException(status_code=403, detail="Only a person can continue a workflow run")
+    try:
+        return service.resume(run_id, user)
+    except (WorkflowRunNotFoundError, TicketNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except (WorkflowBusyError, WorkflowCannotContinueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc))

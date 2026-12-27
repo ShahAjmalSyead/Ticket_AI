@@ -123,7 +123,7 @@ The diagram shows the main columns. All columns are listed below.
 | `email` | VARCHAR(255) | No | Unique |
 | `full_name` | VARCHAR(100) | No | |
 | `password_hash` | VARCHAR(300) | No | PBKDF2-SHA256 with a random salt |
-| `role` | ENUM `role` | No | `CUSTOMER`, `SUPPORT_AGENT` or `ADMIN` |
+| `role` | ENUM `role` | No | `CUSTOMER` (shown as User), `SUPPORT_AGENT` or `ADMIN` |
 | `is_active` | BOOLEAN | No | A deactivated account cannot sign in |
 | `is_service` | BOOLEAN | No | True for the account of the MCP tool server |
 | `created_at` | TIMESTAMPTZ | No | |
@@ -173,6 +173,7 @@ The history of a ticket: `id`, `ticket_id`, `kind` (`created`, `status`, `assign
 | `review_note` | TEXT | Yes | Note from a rejection |
 | `created_at` | TIMESTAMPTZ | No | |
 | `reviewed_at` | TIMESTAMPTZ | Yes | |
+| `sent_at` | TIMESTAMPTZ | Yes | When the approved text was sent to the customer. Empty if it was only approved |
 
 ### `knowledge_documents`
 

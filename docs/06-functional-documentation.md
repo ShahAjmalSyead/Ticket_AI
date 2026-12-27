@@ -130,7 +130,7 @@ stateDiagram-v2
 - Each draft is reviewed once. If two agents act at the same moment, only the first decision is saved.
 - The original AI draft is kept next to the approved text.
 - The fixed "could not find a confident answer" note cannot be approved. The agent must write a reply.
-- Approving only records the decision. **Nothing is sent.** The agent copies the text into the conversation on the ticket.
+- **Approve and send to customer** also puts the text in the conversation on the ticket. **Approve only** records the decision and sends nothing.
 - The agent's name is typed in, so it is not proof of who reviewed the draft.
 
 ## 6.5 Escalation

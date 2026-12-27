@@ -17,15 +17,16 @@ Passwords are stored as salted PBKDF2-SHA256 hashes. After sign-in, the browser 
 | Status, escalation, AI tools, internal notes | No | Yes | Yes |
 | Accept a ticket, own performance | No | Yes | No |
 | Assign and delete tickets, statistics | No | No | Yes |
-| Accounts and roles | No | No | Yes |
+| Create, edit, deactivate and delete accounts | No | No | Yes |
 | Documents and search | No | Yes | Yes |
 | Request traces | No | Their tickets | All |
 | Evaluation, usage metrics, prices, AI providers | No | No | Yes |
 
 - The rules are dependencies in `app/api/access.py`, and `can_access` in `app/services/ticket_service.py` decides who may open a ticket. The pages hide what a role cannot use, but only for clarity.
 - A ticket you may not open gives the same `404` as one that does not exist.
-- Sign-up always creates a customer. The first administrator is made with `scripts/create_staff.py` on the server. After that, administrators create staff on **Users and agents**.
-- Administrators cannot change their own role or deactivate themselves, so one working administrator always remains.
+- Sign-up always creates a customer. The first administrator is made on the sign-in page. That form only works while there is no administrator, and only in a browser on the computer that runs the application. On a server without a browser, use `scripts/create_staff.py`. After that, administrators create others on **Manage accounts**.
+- Administrators cannot change their own role, and cannot deactivate or delete themselves. So the last one cannot lock everybody out by accident.
+- A new password ends all older sign-ins of that account.
 - When an agent is deactivated or gets another role, their unfinished tickets become unassigned.
 - The MCP tool server has its own account, made with `--service`. It can open every ticket, but cannot approve changes, write to customers or be assigned tickets.
 
@@ -96,7 +97,7 @@ Customer data in the database is not encrypted by the application. How the AI pr
 | HTTPS | Must be provided by a proxy |
 | Rate limits on other endpoints | Tickets and uploads can be created without limit |
 | Security headers | Must be set by a proxy |
-| Full audit log | The ticket history records creation, status, assignment and acceptance. Account changes and deletions are not recorded |
+| Full audit log | The ticket history records creation, status, assignment and acceptance. Creating, changing and deleting accounts is not recorded |
 | Automatic deletion of old data | Customer data stays until it is deleted |
 | Special handling of instructions hidden in tickets or documents | The review step is the safeguard |
 | Virus scanning of uploads | Upload only trusted files |

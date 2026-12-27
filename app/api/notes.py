@@ -54,10 +54,11 @@ def ticket_history(ticket_id: int, db: Session = Depends(get_db)):
         "runs": [
             {
                 "run_id": r.id,
-                "status": r.status,
+                "status": r.current_status,
                 "stop_reason": r.stop_reason,
                 "started_at": r.created_at,
                 "updated_at": r.updated_at,
+                "finished_at": r.finished_at,
             }
             for r in runs
         ],

@@ -13,10 +13,23 @@ This guide is for support agents and administrators. No technical knowledge is n
 | Role | First page | Other pages |
 |---|---|---|
 | Customer | My tickets | New ticket |
-| Support agent | My dashboard | Assigned tickets, New ticket, Ticket analysis, Grounded replies, Documents, Search, Request traces |
-| Administrator | Overview | All of the agent pages with every ticket, and Users and agents, Evaluation, Usage metrics, AI providers |
+| Support agent | My dashboard | Assigned tickets, New ticket, Ticket analysis, Grounded replies, Agent workflow, Documents, Search, Request traces |
+| Administrator | Overview | All of the agent pages with every ticket, and Manage accounts, Evaluation, Usage metrics, AI providers |
 
 **First use:** an administrator should [add an AI model](#ai-providers) and [upload documents](#documents). Without them the AI pages cannot help you.
+
+## Managing accounts
+
+Administrators open **Manage accounts** from the menu or from **Overview**.
+
+| To do this | Do this |
+|---|---|
+| Add an administrator | **Create Admin**, fill in the form, **Create account** |
+| Change the name, email, password, role or status | **Edit** |
+| Stop someone from signing in | **Deactivate**. **Activate** undoes it |
+| Remove an account for good | **Delete**, then confirm. Tickets and messages are kept |
+
+New administrators sign in with **Admin / Agent Login**. Setting a new password signs the person out everywhere.
 
 ## A typical ticket from start to finish
 
@@ -24,8 +37,24 @@ This guide is for support agents and administrators. No technical knowledge is n
 2. An administrator assigns it to an agent on **Overview**, and the agent presses **Accept**.
 3. **Ticket analysis:** see how urgent it is and what it is about.
 4. **Grounded replies:** get a draft with sources, correct it, and approve it.
-5. Open the ticket, paste the approved text under **Conversation with the customer** and press **Send reply**. The customer sees it on their ticket. No email is sent.
+5. Press **Approve and send to customer**. The customer sees the reply on their ticket. No email is sent.
 6. Set the status to Resolved or Closed.
+
+## Agent workflow
+
+AI agents search the knowledge base, explain the likely cause, and propose changes to the ticket.
+
+1. Open **Agent workflow**, choose a ticket and press **Start workflow**. The steps appear while the agents work.
+2. Read the plan, the analysis and the sources.
+3. Decide:
+   - **Approve and apply** makes the changes on the ticket.
+   - **Request changes** needs a note. The AI writes a new plan, which you review again. This works up to three times.
+   - **Reject** changes nothing.
+4. The final report shows the outcome, the changes that were really made, and who decided. The approval history, tool calls and log are below it.
+
+If a run shows **Interrupted**, or failed because the AI or the tool server was not available, press **Continue run**. It goes on from the last saved step and does not repeat a change. After a server restart you may have to wait up to four minutes first.
+
+If the AI is not sure, the run stops with **Needs a person** and proposes nothing.
 
 ## All tickets
 

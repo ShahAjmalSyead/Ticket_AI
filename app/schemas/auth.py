@@ -15,6 +15,7 @@ class RegisterRequest(BaseModel):
 
 class StaffCreate(RegisterRequest):
     role: Literal[Role.SUPPORT_AGENT, Role.ADMIN] = Role.SUPPORT_AGENT
+    is_active: bool = True
 
 
 class LoginRequest(BaseModel):
@@ -38,3 +39,4 @@ class UserResponse(BaseModel):
     email: str
     full_name: str
     role: Role
+    is_active: bool

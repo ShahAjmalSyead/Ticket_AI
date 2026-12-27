@@ -1,3 +1,5 @@
+from sqlalchemy.exc import IntegrityError
+
 from app.core.exceptions import TicketNotFoundError
 from app.models.note import TicketNote
 from app.repositories.note_repository import NoteRepository
@@ -25,15 +27,22 @@ class NoteService:
             existing = self.notes.by_key(idempotency_key)
             if existing is not None:
                 return existing
-        return self.notes.add(
-            TicketNote(
-                ticket_id=ticket_id,
-                text=text,
-                idempotency_key=idempotency_key,
-                run_id=run_id,
-                author_id=author_id,
-            )
+        note = TicketNote(
+            ticket_id=ticket_id,
+            text=text,
+            idempotency_key=idempotency_key,
+            run_id=run_id,
+            author_id=author_id,
         )
+        try:
+            return self.notes.add(note)
+        except IntegrityError:
+            # A repeated request added the same key a moment earlier. The database allows each key once.
+            self.notes.db.rollback()
+            existing = self.notes.by_key(idempotency_key) if idempotency_key else None
+            if existing is None:
+                raise
+            return existing
 
     def for_ticket(self, ticket_id: int) -> list[TicketNote]:
         if self.tickets.get_by_id(ticket_id) is None:

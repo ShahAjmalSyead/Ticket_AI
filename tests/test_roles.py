@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, inspect, text
 
 from app.core.config import settings
 from app.core.migrations import init_database
-from app.core.security import create_token, hash_password
+from app.core.security import create_token, hash_password, password_stamp
 from app.models.user import Role, User
 from app.repositories.user_repository import UserRepository
 from app.services.auth_service import AuthService
@@ -17,6 +17,7 @@ from tests.mcp_helpers import AppBackend
 from tests.test_access import PASSWORD, open_ticket, sign_in
 
 PEOPLE = {
+    "root": Role.ADMIN,
     "admin": Role.ADMIN,
     "sara": Role.SUPPORT_AGENT,
     "omar": Role.SUPPORT_AGENT,
@@ -28,7 +29,7 @@ PASSWORD_HASH = hash_password(PASSWORD)  # hashing is slow on purpose, so all te
 
 @pytest.fixture
 def team(open_client):
-    """One admin, two agents and two customers. Each name holds the request headers of that person."""
+    """Two admins, two agents and two customers. Each name holds the request headers of that person."""
     db = TestingSession()
     try:
         users = {
@@ -41,7 +42,7 @@ def team(open_client):
     finally:
         db.close()
     headers = {
-        name: {"Authorization": f"Bearer {create_token(user_id, settings.secret_key, hours=1)}"}
+        name: {"Authorization": f"Bearer {create_token(user_id, settings.secret_key, 1, password_stamp(PASSWORD_HASH))}"}
         for name, user_id in ids.items()
     }
     return SimpleNamespace(http=open_client, ids=ids, **headers)
@@ -73,6 +74,8 @@ def ticket_ids(team, person):
         ("sara@example.com", "customer", 403),
         ("admin@example.com", "staff", 200),
         ("admin@example.com", "customer", 403),
+        ("root@example.com", "staff", 200),
+        ("root@example.com", "customer", 403),
     ],
 )
 def test_each_login_option_only_accepts_its_own_accounts(team, email, portal, expected):
@@ -94,6 +97,7 @@ ADMIN_ONLY = [
     ("GET", "/api/admin/dashboard", None),
     ("GET", "/api/admin/users", None),
     ("PATCH", "/api/admin/users/1", {"role": "admin"}),
+    ("DELETE", "/api/admin/users/1", None),
     ("PUT", "/api/admin/tickets/{ticket}/assignment", {"agent_id": None}),
     ("POST", "/api/auth/staff", {"full_name": "X", "email": "x@example.com", "password": PASSWORD, "role": "admin"}),
     ("DELETE", "/api/tickets/{ticket}", None),
@@ -313,7 +317,7 @@ def test_the_agent_dashboard_only_counts_their_own_tickets(team):
 def test_admins_see_all_accounts_without_passwords(team):
     open_ticket(team.http, team.ali)
     accounts = team.http.get("/api/admin/users", headers=team.admin).json()
-    assert len(accounts) == 5
+    assert len(accounts) == 6
     assert {a["email"]: a["ticket_count"] for a in accounts}["ali@example.com"] == 1
     assert not any("password" in key for a in accounts for key in a)
     agents = team.http.get("/api/admin/users?role=support_agent", headers=team.admin).json()

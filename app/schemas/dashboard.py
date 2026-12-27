@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 
 from app.models.user import Role
 
@@ -19,6 +19,8 @@ class AccountUpdate(BaseModel):
     """Every field is optional. Only the fields you send are changed."""
 
     full_name: Name | None = None
+    email: EmailStr | None = None
+    password: str | None = Field(default=None, min_length=8, max_length=128)
     role: Role | None = None
     is_active: bool | None = None
 
@@ -35,6 +37,8 @@ class AccountResponse(BaseModel):
     created_at: datetime
     # Tickets opened by a customer, or assigned to an agent. Only filled in by the account list.
     ticket_count: int | None = None
+    # Whether the admin who asked may edit, deactivate and delete this account.
+    can_manage: bool = False
 
 
 class MessageCreate(BaseModel):

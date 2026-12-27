@@ -15,6 +15,9 @@ from mcp.client.streamable_http import streamable_http_client
 
 from support_mcp.catalog import BY_NAME
 
+# Problems between the tool server and the support system that may pass by themselves.
+TRANSIENT_CODES = {"backend_502", "backend_503", "backend_504"}
+
 
 class ToolCallError(Exception):
     def __init__(self, code: str, message: str, transient: bool):
@@ -58,7 +61,8 @@ class MCPToolClient:
             # The SDK adds "Error executing tool NAME: " in front of a tool's own "code: message" text.
             match = re.match(r"^(?:Error executing tool \S+: )?([a-z_][a-z0-9_]*): (.*)$", text, re.DOTALL)
             if match:
-                raise ToolCallError(match.group(1), match.group(2), transient=False)
+                code = match.group(1)
+                raise ToolCallError(code, match.group(2), transient=code in TRANSIENT_CODES)
             raise ToolCallError("tool_error", text or "The tool refused the request", transient=False)
         try:
             return json.loads(text)

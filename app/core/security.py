@@ -36,15 +36,27 @@ def _unb64(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
-def create_token(user_id: int, secret: str, hours: int) -> str:
+def password_stamp(password_hash: str) -> str:
+    """Changes whenever the password changes. Kept in the token, so a new password ends older sign-ins."""
+    return hashlib.sha256(password_hash.encode()).hexdigest()[:16]
+
+
+def create_token(user_id: int, secret: str, hours: int, stamp: str = "") -> str:
     """A signed token holding the user ID and when it expires. It cannot be changed without the secret."""
-    payload = _b64(json.dumps({"uid": user_id, "exp": int(time.time()) + hours * 3600}).encode())
+    data = {"uid": user_id, "exp": int(time.time()) + hours * 3600, "pw": stamp}
+    payload = _b64(json.dumps(data).encode())
     signature = _b64(hmac.new(secret.encode(), payload.encode(), hashlib.sha256).digest())
     return f"{payload}.{signature}"
 
 
 def read_token(token: str, secret: str) -> int | None:
     """The user ID in a valid, unexpired token. Returns None for anything else."""
+    data = read_token_data(token, secret)
+    return data["uid"] if data else None
+
+
+def read_token_data(token: str, secret: str) -> dict | None:
+    """Everything in a valid, unexpired token. Returns None for anything else."""
     try:
         payload, signature = token.split(".")
     except ValueError:
@@ -58,4 +70,4 @@ def read_token(token: str, secret: str) -> int | None:
         return None
     if not isinstance(data.get("uid"), int) or data.get("exp", 0) < time.time():
         return None
-    return data["uid"]
+    return data

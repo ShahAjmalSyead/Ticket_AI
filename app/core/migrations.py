@@ -37,6 +37,16 @@ def init_database(engine: Engine) -> None:
             "resolved_at": "TIMESTAMP WITH TIME ZONE",
         },
     )
+    _add_columns(engine, "reply_drafts", {"sent_at": "TIMESTAMP WITH TIME ZONE"})
+    _add_columns(
+        engine,
+        "workflow_runs",
+        {
+            "finished_at": "TIMESTAMP WITH TIME ZONE",
+            "busy_until": "TIMESTAMP WITH TIME ZONE",
+            "recovery_log": "JSON",
+        },
+    )
     _add_columns(engine, "users", {"is_service": "BOOLEAN NOT NULL DEFAULT FALSE"})
     with engine.begin() as connection:  # create_all makes this index only for a new table
         connection.execute(

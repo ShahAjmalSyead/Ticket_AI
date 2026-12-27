@@ -1,7 +1,7 @@
 """The shared state that every agent reads and writes. Agents pass structured data through it, not chat text."""
 
 import operator
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Literal, NotRequired, TypedDict
 
 from pydantic import BaseModel, Field
 
@@ -38,11 +38,26 @@ class ProposedAction(BaseModel):
     requires_approval: bool = True
 
 
+class Review(TypedDict):
+    """What a person decided about one version of the plan."""
+
+    decision: Literal["approve", "reject", "request_changes"]
+    note: str | None
+    plan_version: int
+    reviewer_id: int
+    reviewer_name: str
+    at: str  # ISO 8601 time
+
+
 class AgentEvent(TypedDict):
     agent: str
     event: str
     at: str  # ISO 8601 time
     detail: str
+    duration_ms: NotRequired[int]
+    # Tool calls only: which proposed action it was for, and which try.
+    action_index: NotRequired[int]
+    attempt: NotRequired[int]
 
 
 class WorkflowState(TypedDict, total=False):
@@ -50,15 +65,18 @@ class WorkflowState(TypedDict, total=False):
     ticket_id: int
     subject: str
     description: str
+    ticket_summary: dict  # subject, category, priority and AI summary at the start, for the final report
     research_rounds: int
     evidence: list[dict]  # Evidence, as plain dicts so the checkpoint can store them
     analysis: dict | None  # AgentAnalysis as a plain dict
     proposed_actions: list[dict]
-    decision: dict | None  # {"decision": "approve" | "reject", "reviewer_id": int}
+    decision: dict | None  # the latest Review of the current plan; empty again while a new plan is made
+    approvals: Annotated[list[dict], operator.add]  # every Review, oldest first, never overwritten
     applied: list[dict]  # {"index", "tool"} for each proposed action already done; stops repeats after a restart
     apply_error: str | None  # set when an approved action could not be done
     next_step: str
     stop_reason: str | None
     status: str  # running, awaiting_approval, completed, escalated, failed, rejected
     error: str | None
+    retryable: bool  # the failure may pass (AI or tool server unavailable), so the run can be continued
     events: Annotated[list[AgentEvent], operator.add]  # appended by every agent, never overwritten

@@ -6,6 +6,8 @@ from app.workflows.state import AgentAnalysis, WorkflowState
 MAX_RESEARCH_ROUNDS = 2
 # Below this confidence the AI is not trusted to recommend anything, so a person takes over.
 MIN_CONFIDENCE = 0.6
+# A reviewer can ask for a new plan this many times. Then they have to approve or reject.
+MAX_PLAN_CHANGES = 3
 
 
 def supervise(state: WorkflowState) -> dict:
@@ -33,6 +35,9 @@ def supervise(state: WorkflowState) -> dict:
     decision = state.get("decision")
     if decision is None:
         return _go("execution")  # proposes actions and waits for a person to decide
+
+    if decision["decision"] == "request_changes":
+        return _go("analysis")  # a new answer that follows the reviewer's note, then a new plan to review
 
     if decision["decision"] == "approve":
         if state.get("apply_error"):

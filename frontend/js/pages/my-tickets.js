@@ -4,6 +4,16 @@ import {
 } from "../common.js";
 import { showConversation } from "../conversation.js";
 
+// What each status means for the customer.
+const STATUS_NOTES = {
+  "Open": "We have received your ticket. Our support team will look at it.",
+  "In Progress": "Our support team is working on your ticket.",
+  "Under Review": "Your ticket is being reviewed. You do not have to do anything now.",
+  "Needs Information": "We need more information from you. Please read the messages below and reply.",
+  "Resolved": "Your ticket is resolved. If the problem comes back, write to us below.",
+  "Closed": "This ticket is closed.",
+};
+
 let tickets = [];
 let selectedId = null;
 
@@ -43,6 +53,8 @@ function open(id) {
   render();
   if (!ticket) return;
   $("details-title").textContent = `Ticket #${ticket.id}: ${ticket.subject}`;
+  $("status-note").innerHTML = `<p>${statusBadge(ticket.status)} ${esc(STATUS_NOTES[ticket.status])}</p>`;
+  $("status-note").classList.toggle("attention", ticket.status === "Needs Information");
   $("details-body").innerHTML = definitionList([
     ["Status", ticket.status],
     ["Description", ticket.description],

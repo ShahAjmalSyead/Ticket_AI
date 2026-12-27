@@ -12,6 +12,41 @@ class WorkflowNotAwaitingDecisionError(Exception):
         super().__init__(f"Workflow run {run_id} is {status}, not waiting for a decision")
 
 
+class WorkflowBusyError(Exception):
+    """Raised when a request would start work that another request is already doing."""
+
+    def __init__(self):
+        super().__init__("The agents are already working on this ticket. Wait until they are finished.")
+
+
+class WorkflowCannotContinueError(Exception):
+    """Raised when someone continues a run that was not cut short, or that trying again cannot fix."""
+
+    def __init__(self):
+        super().__init__("This run cannot be continued. Start a new one instead.")
+
+
+class WorkflowPlanChangedError(Exception):
+    """Raised when someone decides on a plan that is no longer the current one."""
+
+    def __init__(self):
+        super().__init__("The plan has changed since you opened it. Read the new plan, then decide.")
+
+
+class TooManyPlanChangesError(Exception):
+    """Raised when changes were already requested as often as a run allows."""
+
+    def __init__(self, limit: int):
+        super().__init__(f"Changes were already requested {limit} times. Approve or reject this plan.")
+
+
+class TicketClosedError(Exception):
+    """Raised when someone writes to the customer on a closed ticket."""
+
+    def __init__(self):
+        super().__init__("This ticket is closed")
+
+
 class EmailAlreadyRegisteredError(Exception):
     """Raised when someone signs up with an email address that already has an account."""
 

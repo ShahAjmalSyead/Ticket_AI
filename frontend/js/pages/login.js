@@ -2,6 +2,8 @@ import { $, clearMessage, formData, homePage, request, saveSession, showMessage,
 
 // Which login option is chosen: "customer" or "staff". The server refuses an account of the other kind.
 let portal = "customer";
+// True while there is no admin at all. Then the staff option shows a form to create the first one.
+let needsFirstAdmin = false;
 
 function choose(option) {
   portal = option;
@@ -11,6 +13,7 @@ function choose(option) {
   $("sign-in-title").textContent = staff ? "Admin / Agent Login" : "User Login";
   $("staff-note").hidden = !staff;
   $("sign-up-section").hidden = staff;
+  $("first-admin-section").hidden = !(staff && needsFirstAdmin);
   clearMessage("sign-in-message");
 }
 
@@ -49,3 +52,29 @@ $("sign-up-form").addEventListener("submit", (e) => {
     }
   });
 });
+
+$("first-admin-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  clearMessage("first-admin-message");
+  const { password, confirm } = e.target.elements;
+  if (password.value !== confirm.value) {
+    showMessage("first-admin-message", "The two passwords are not the same.", "error");
+    return;
+  }
+  whileBusy($("first-admin-btn"), async () => {
+    const { confirm: _, ...form } = formData(e.target);
+    try {
+      await request("POST", "/api/auth/first-admin", form);
+      await signIn({ email: form.email, password: form.password });
+    } catch (err) {
+      showMessage("first-admin-message", err.message, "error");
+    }
+  });
+});
+
+try {
+  needsFirstAdmin = (await request("GET", "/api/auth/first-admin")).needed;
+  if (needsFirstAdmin) choose("staff");
+} catch {
+  // Signing in still works without this check.
+}

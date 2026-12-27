@@ -19,9 +19,10 @@ const NAVIGATION = [
     ["new-ticket.html", "New ticket", EVERYONE],
     ["analyze.html", "Ticket analysis", STAFF],
     ["assist.html", "Grounded replies", STAFF],
+    ["workflow.html", "Agent workflow", STAFF],
   ]],
-  ["People", [
-    ["users.html", "Users and agents", ADMIN],
+  ["Accounts", [
+    ["users.html", "Manage accounts", ADMIN],
   ]],
   ["Knowledge base", [
     ["documents.html", "Documents", STAFF],

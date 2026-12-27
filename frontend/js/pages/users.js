@@ -1,90 +1,147 @@
 import {
-  $, ADMIN_API, ROLE_NAMES, ask, badge, clearMessage, dateTime, esc, formData, request, showMessage, whileBusy,
+  $, ADMIN_API, ROLE_NAMES, ask, badge, clearMessage, esc, formData, request, saveSession, session,
+  showMessage, whileBusy,
 } from "../common.js";
 
 let accounts = [];
 let myId = null;
+let editing = null;  // the account in the form, or null while creating one
 
 async function load() {
-  clearMessage("list-message");
-  try {
-    myId ??= (await request("GET", "/api/auth/me")).id;
-    accounts = await request("GET", `${ADMIN_API}/users`);
-    render();
-  } catch (err) {
-    showMessage("list-message", err.message, "error");
+  myId ??= (await request("GET", "/api/auth/me")).id;
+  accounts = await request("GET", `${ADMIN_API}/users`);
+  const admins = accounts.filter(a => a.role === "admin");
+  // The account of the MCP tool server is not a person, so it is not listed.
+  const others = accounts.filter(a => a.role !== "admin" && !a.is_service);
+  $("admin-rows").innerHTML = admins.map(rowHtml).join("");
+  $("user-rows").innerHTML = others.map(rowHtml).join("") ||
+    `<tr><td colspan="7" class="muted">No users yet.</td></tr>`;
+}
+
+function rowHtml(a) {
+  const note = a.id === myId ? badge("You") : "";
+  const button = (action, label, style = "secondary") =>
+    `<button type="button" class="small ${style}" data-action="${action}">${label}</button>`;
+  const actions = a.can_manage
+    ? button("edit", "Edit") + button("toggle", a.is_active ? "Deactivate" : "Activate") + button("delete", "Delete", "danger")
+    : button("edit", "Edit");
+  return `
+    <tr data-id="${a.id}">
+      <td>${esc(a.full_name)} ${note}</td>
+      <td>${esc(a.email)}</td>
+      <td>${esc(ROLE_NAMES[a.role])}</td>
+      <td>${a.is_active ? badge("Active", "good") : badge("Inactive", "bad")}</td>
+      ${a.role === "admin" ? "" : `<td>${a.ticket_count}</td>`}
+      <td>${esc(new Date(a.created_at).toLocaleDateString())}</td>
+      <td><div class="buttons">${actions}</div></td>
+    </tr>`;
+}
+
+// ---- The form, for a new account and for editing one ----
+
+function openForm(account) {
+  editing = account;
+  const self = account?.id === myId;
+  const fields = $("account-form").elements;
+  $("account-form").reset();
+  clearMessage("form-message");
+  $("dialog-title").textContent = account ? `Edit ${account.full_name}` : "Create Admin account";
+  $("save-btn").textContent = account ? "Save changes" : "Create account";
+  $("password-label").textContent = account
+    ? "New password (leave empty to keep the old one)" : "Password (at least 8 characters)";
+  $("self-note").hidden = !self;
+
+  // A new account is always an active admin. The role and status can be changed later with Edit.
+  const roles = [...new Set(["admin", "customer", account?.role ?? "admin"])];
+  fields.role.innerHTML = roles.map(r => `<option value="${r}">${esc(ROLE_NAMES[r])}</option>`).join("");
+  fields.role.value = account?.role ?? "admin";
+  fields.role.disabled = fields.status.disabled = self;
+  document.querySelectorAll("#account-form .edit-only").forEach(label => { label.hidden = !account; });
+  fields.password.required = fields.confirm.required = !account;
+  if (account) {
+    fields.full_name.value = account.full_name;
+    fields.email.value = account.email;
+    fields.status.value = account.is_active ? "active" : "inactive";
   }
+  $("account-dialog").showModal();
 }
 
-function render() {
-  const role = $("role-filter").value;
-  $("account-rows").innerHTML = accounts.filter(a => !role || a.role === role).map(a => {
-    const fixed = a.is_service || a.id === myId;  // the server refuses these changes too
-    const note = a.is_service ? badge("MCP tool server") : a.id === myId ? badge("You") : "";
-    return `
-      <tr data-id="${a.id}">
-        <td>${esc(a.full_name)} ${note}</td>
-        <td>${esc(a.email)}</td>
-        <td>${fixed ? esc(ROLE_NAMES[a.role]) : `
-          <select aria-label="Role of ${esc(a.full_name)}">
-            ${Object.entries(ROLE_NAMES).map(([value, label]) =>
-              `<option value="${value}" ${value === a.role ? "selected" : ""}>${label}</option>`).join("")}
-          </select>`}</td>
-        <td>${a.ticket_count}</td>
-        <td>${a.is_active ? badge("Active", "good") : badge("Deactivated", "bad")}</td>
-        <td>${esc(new Date(a.created_at).toLocaleDateString())}</td>
-        <td>${fixed ? "" : `<button type="button" class="small ${a.is_active ? "danger" : ""}">${a.is_active ? "Deactivate" : "Activate"}</button>`}</td>
-      </tr>`;
-  }).join("") || `<tr><td colspan="7" class="muted">No accounts.</td></tr>`;
-}
-
-async function change(account, body, done) {
-  try {
-    await request("PATCH", `${ADMIN_API}/users/${account.id}`, body);
-    await load();
-    showMessage("list-message", done, "ok");
-  } catch (err) {
-    render();  // puts the old role back in the dropdown
-    showMessage("list-message", err.message, "error");
-  }
-}
-
-const accountOf = (element) => accounts.find(a => a.id === Number(element.closest("tr").dataset.id));
-const leavesTickets = (a) => a.role === "support_agent" ? " Their active tickets become unassigned." : "";
-
-$("account-rows").addEventListener("change", async (e) => {
-  const account = accountOf(e.target);
-  const role = e.target.value;
-  const question = `Change ${account.full_name} from ${ROLE_NAMES[account.role]} to ${ROLE_NAMES[role]}?${leavesTickets(account)}`;
-  if (!await ask(question, "Change role")) return render();
-  await change(account, { role }, `${account.full_name} is now: ${ROLE_NAMES[role]}.`);
-});
-
-$("account-rows").addEventListener("click", async (e) => {
-  const button = e.target.closest("button");
-  if (!button) return;
-  const account = accountOf(button);
-  if (account.is_active &&
-      !await ask(`Deactivate ${account.full_name}? They are signed out at once.${leavesTickets(account)}`, "Deactivate", true)) return;
-  await change(account, { is_active: !account.is_active },
-    `${account.full_name} is ${account.is_active ? "deactivated" : "active again"}.`);
-});
-
-$("role-filter").addEventListener("change", render);
-
-$("staff-form").addEventListener("submit", (e) => {
+$("account-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  clearMessage("staff-message");
-  whileBusy($("staff-btn"), async () => {
+  clearMessage("form-message");
+  const { status, password, confirm, ...body } = formData(e.target);  // disabled fields are left out
+  if (e.target.elements.password.value !== e.target.elements.confirm.value) {
+    showMessage("form-message", "The two passwords are not the same.", "error");
+    return;
+  }
+  if (status) body.is_active = status === "active";
+  if (password) body.password = password;
+  whileBusy($("save-btn"), async () => {
     try {
-      const user = await request("POST", "/api/auth/staff", formData(e.target));
-      e.target.reset();
-      await load();
-      showMessage("staff-message", `${ROLE_NAMES[user.role]} account created for ${user.email}. Give them the password in person.`, "ok");
+      const saved = editing
+        ? await request("PATCH", `${ADMIN_API}/users/${editing.id}`, body)
+        : await request("POST", "/api/auth/staff", body);
+      if (saved.id === myId) saveSession({ ...session(), name: saved.full_name });
+      $("account-dialog").close();
+      await done(editing
+        ? `${saved.full_name}'s account was saved.`
+        : `${ROLE_NAMES[saved.role]} account created for ${saved.email}. ` +
+          "They can sign in now with Admin / Agent Login.");
     } catch (err) {
-      showMessage("staff-message", err.message, "error");
+      showMessage("form-message", err.message, "error");
     }
   });
 });
+$("cancel-btn").addEventListener("click", () => $("account-dialog").close());
+$("create-admin-btn").addEventListener("click", () => openForm(null));
 
-load();
+// ---- Buttons in the lists ----
+
+async function done(text) {
+  await load();
+  showMessage("list-message", text, "ok");
+  $("list-message").scrollIntoView({ block: "center" });
+}
+
+async function run(work, text) {
+  clearMessage("list-message");
+  try {
+    await work();
+    await done(text);
+  } catch (err) {
+    showMessage("list-message", err.message, "error");
+    $("list-message").scrollIntoView({ block: "center" });
+  }
+}
+
+const freesTickets = (a) => a.role === "support_agent" ? " Their unfinished tickets become unassigned." : "";
+
+document.querySelector("main").addEventListener("click", async (e) => {
+  const action = e.target.closest("button[data-action]")?.dataset.action;
+  if (!action) return;
+  const account = accounts.find(a => a.id === Number(e.target.closest("tr").dataset.id));
+  const url = `${ADMIN_API}/users/${account.id}`;
+  if (action === "edit") return openForm(account);
+  if (action === "delete") {
+    const question = `Delete the account of ${account.full_name} (${account.email})? This cannot be undone.${freesTickets(account)} Tickets and messages are kept.`;
+    if (await ask(question, "Delete account", true)) {
+      await run(() => request("DELETE", url), `The account of ${account.full_name} was deleted.`);
+    }
+    return;
+  }
+  if (account.is_active &&
+      !await ask(`Deactivate ${account.full_name}? They are signed out at once.${freesTickets(account)}`, "Deactivate", true)) return;
+  await run(() => request("PATCH", url, { is_active: !account.is_active }),
+    `${account.full_name} is now ${account.is_active ? "inactive" : "active"}.`);
+});
+
+try {
+  await load();
+  // The dashboard links here with ?create=admin.
+  if (new URLSearchParams(location.search).get("create") === "admin") {
+    history.replaceState(null, "", location.pathname);
+    openForm(null);
+  }
+} catch (err) {
+  showMessage("list-message", err.message, "error");
+}

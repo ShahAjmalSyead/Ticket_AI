@@ -1,5 +1,5 @@
 from app.core.exceptions import EmailAlreadyRegisteredError, InvalidCredentialsError, WrongLoginOptionError
-from app.core.security import create_token, hash_password, read_token, verify_password
+from app.core.security import create_token, hash_password, password_stamp, read_token_data, verify_password
 from app.models.user import Role, User
 from app.repositories.user_repository import UserRepository
 
@@ -13,7 +13,13 @@ class AuthService:
         self.token_hours = token_hours
 
     def create_user(
-        self, email: str, full_name: str, password: str, role: Role, is_service: bool = False
+        self,
+        email: str,
+        full_name: str,
+        password: str,
+        role: Role,
+        is_service: bool = False,
+        is_active: bool = True,
     ) -> User:
         email = email.strip().lower()
         if self.repo.get_by_email(email) is not None:
@@ -25,8 +31,12 @@ class AuthService:
                 password_hash=hash_password(password),
                 role=role,
                 is_service=is_service,
+                is_active=is_active,
             )
         )
+
+    def needs_first_admin(self) -> bool:
+        return not self.repo.has_admin()
 
     def authenticate(self, email: str, password: str, portal: str | None = None) -> User:
         user = self.repo.get_by_email(email.strip().lower())
@@ -45,11 +55,13 @@ class AuthService:
         return user
 
     def issue_token(self, user: User) -> str:
-        return create_token(user.id, self.secret_key, self.token_hours)
+        return create_token(user.id, self.secret_key, self.token_hours, password_stamp(user.password_hash))
 
     def user_from_token(self, token: str) -> User | None:
-        user_id = read_token(token, self.secret_key)
-        if user_id is None:
+        data = read_token_data(token, self.secret_key)
+        if data is None:
             return None
-        user = self.repo.get_by_id(user_id)
-        return user if user is not None and user.is_active else None
+        user = self.repo.get_by_id(data["uid"])
+        if user is None or not user.is_active or data.get("pw") != password_stamp(user.password_hash):
+            return None
+        return user

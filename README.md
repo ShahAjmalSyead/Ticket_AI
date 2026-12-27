@@ -10,7 +10,7 @@ Built with Python, FastAPI, PostgreSQL and plain HTML, CSS and JavaScript. Works
 
 ## Features
 
-- **Three roles:** separate logins and dashboards for customers, support agents and administrators
+- **Roles:** separate logins and dashboards for customers, support agents and admins
 - **Tickets:** create, assign, answer, close and escalate customer tickets
 - **AI analysis:** category, priority, sentiment and summary
 - **Grounded replies:** drafts based only on company documents, with citations and automatic checks
@@ -52,13 +52,7 @@ In a second window, with `.venv` activated, load the sample documents:
 python scripts/seed_knowledge.py
 ```
 
-Create the first administrator. The password is typed in hidden:
-
-```powershell
-python scripts/create_staff.py --role admin --email you@company.com --name "Your Name"
-```
-
-Open http://127.0.0.1:8000 for the application, or http://127.0.0.1:8000/docs for the interactive API page. The [installation guide](docs/04-installation-and-setup.md) explains each step, and covers Linux and macOS.
+Open http://127.0.0.1:8000 for the application, or http://127.0.0.1:8000/docs for the interactive API page. The first time, the sign-in page asks you to create the first admin. The [installation guide](docs/04-installation-and-setup.md) explains each step, and covers Linux and macOS.
 
 > **Security:** users sign in, and the server checks their role on every request. It does not provide HTTPS itself, so add it before use on a network. See [Security](docs/11-security.md).
 

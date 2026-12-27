@@ -25,7 +25,28 @@
       </button>
     </div>
 
-    <section>
+    <section id="first-admin-section" hidden>
+      <h2>Create the first Admin account</h2>
+      <p class="muted">There is no admin yet, so nobody can open the Admin Dashboard. Create one here. This form disappears afterwards.</p>
+      <form id="first-admin-form">
+        <label>Full name
+          <input name="full_name" required maxlength="100" autocomplete="name" />
+        </label>
+        <label>Email address
+          <input name="email" type="email" required autocomplete="email" />
+        </label>
+        <label>Password (at least 8 characters)
+          <input name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password" />
+        </label>
+        <label>Confirm password
+          <input name="confirm" type="password" required maxlength="128" autocomplete="new-password" />
+        </label>
+        <button type="submit" id="first-admin-btn">Create Admin</button>
+      </form>
+      <div id="first-admin-message" class="message" role="status"></div>
+    </section>
+
+    <section id="sign-in-section">
       <h2 id="sign-in-title">User Login</h2>
       <form id="sign-in-form">
         <label>Email

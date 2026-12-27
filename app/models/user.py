@@ -39,6 +39,10 @@ class User(Base):
         return self.role in STAFF_ROLES
 
     @property
+    def is_admin(self) -> bool:
+        return self.role == Role.ADMIN
+
+    @property
     def takes_tickets(self) -> bool:
         """Whether tickets can be assigned to this account."""
         return self.role == Role.SUPPORT_AGENT and not self.is_service

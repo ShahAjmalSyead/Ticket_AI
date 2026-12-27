@@ -81,13 +81,13 @@ Start with the exact message on screen, then look at the window where the server
 ## FAQ
 
 **Does the application send replies to customers?**
-Not by itself. An agent copies the approved text into the conversation on the ticket, where the customer reads it. No email is sent.
+Not by itself. A person approves the text and sends it into the conversation on the ticket, where the customer reads it. No email is sent.
 
 **Can I use it without an AI provider?**
 Tickets, documents and search work. Analysis, grounded replies and evaluation do not.
 
 **How do I log in?**
-Customers use **User Login** and can create their own account. Staff use **Admin / Agent Login**. Create the first administrator with `python scripts/create_staff.py --role admin --email you@company.com --name "Your Name"`.
+Customers use **User Login** and can create their own account. Staff use **Admin / Agent Login**. While there is no administrator, the sign-in page shows a form to create the first one, if you open it on the computer that runs the application. Otherwise use `python scripts/create_staff.py`. The others are made on **Manage accounts**.
 
 **Why is everyone signed out after a restart?**
 `SECRET_KEY` is empty in `.env`, so a new one is made at each start. Set it to stay signed in.

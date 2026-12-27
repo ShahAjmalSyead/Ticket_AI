@@ -1,6 +1,6 @@
 """Who is calling, and what they may do. Add these to a route to check the caller's sign-in and role."""
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -8,7 +8,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.exceptions import TicketNotFoundError
 from app.models.ticket import Ticket
-from app.models.user import Role, User
+from app.models.user import User
 from app.repositories.ticket_repository import TicketRepository
 from app.repositories.user_repository import UserRepository
 from app.services.auth_service import AuthService
@@ -36,6 +36,16 @@ def get_current_user(
     return user
 
 
+def is_local_request(request: Request) -> bool:
+    """Whether the browser runs on the same computer as the app, and not behind a proxy.
+
+    The host name is checked too, so another website cannot point its own address at this computer.
+    """
+    local = ("127.0.0.1", "::1", "localhost")
+    forwarded = any(name in request.headers for name in ("forwarded", "x-forwarded-for", "x-real-ip"))
+    return request.client is not None and request.client.host in local and request.url.hostname in local and not forwarded
+
+
 def require_staff(user: User = Depends(get_current_user)) -> User:
     """Support agents and admins."""
     if not user.is_staff:
@@ -45,7 +55,7 @@ def require_staff(user: User = Depends(get_current_user)) -> User:
 
 def require_admin(user: User = Depends(get_current_user)) -> User:
     """Admins only. Used for accounts, assigning tickets, AI provider keys, prices and usage reports."""
-    if user.role != Role.ADMIN:
+    if not user.is_admin:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only administrators can do this")
     return user
 

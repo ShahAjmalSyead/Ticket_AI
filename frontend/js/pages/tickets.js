@@ -65,6 +65,7 @@ function renderDetails(t) {
   $("status-select").value = t.status;
   $("analyze-link").href = `analyze.html?ticket=${t.id}`;
   $("assist-link").href = `assist.html?ticket=${t.id}`;
+  $("workflow-link").href = `workflow.html?ticket=${t.id}`;
   $("details-body").innerHTML = definitionList([
     ["Customer", t.customer_name],
     ["Email", t.customer_email],

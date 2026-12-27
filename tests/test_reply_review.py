@@ -125,3 +125,35 @@ def test_deleting_a_ticket_deletes_its_replies(client, ticket_id):
     assert client.delete(f"/api/tickets/{ticket_id}").status_code == 204
     # SQLite reuses the freed ID, so leftover replies would show up on the new ticket.
     assert replies(client, create_ticket(client)) == []
+
+
+# ---- Sending an approved reply to the customer ----
+
+def test_an_approved_reply_reaches_the_customer_only_when_it_is_sent(client, sample_ticket):
+    ticket_id = client.post("/api/tickets", json=sample_ticket).json()["id"]
+    url = f"/api/tickets/{ticket_id}/messages"
+
+    first = review(client, ticket_id, draft(client, ticket_id)["reply_id"], "approve", APPROVAL).json()
+    assert first["sent_at"] is None and client.get(url).json() == []
+
+    reply_id = draft(client, ticket_id)["reply_id"]
+    sent = review(client, ticket_id, reply_id, "approve", {**APPROVAL, "send_to_customer": True}).json()
+    assert sent["sent_at"] is not None
+    [message] = client.get(url).json()
+    assert (message["body"], message["from_staff"]) == (APPROVAL["final_response"], True)
+    assert message["author_name"] == "Test Admin"  # the signed-in person, not the typed name
+
+    # A second click must not send it twice.
+    again = review(client, ticket_id, reply_id, "approve", {**APPROVAL, "send_to_customer": True})
+    assert again.status_code == 409 and len(client.get(url).json()) == 1
+
+
+def test_a_reply_cannot_be_sent_on_a_closed_ticket(client, sample_ticket):
+    ticket_id = client.post("/api/tickets", json=sample_ticket).json()["id"]
+    reply_id = draft(client, ticket_id)["reply_id"]
+    client.patch(f"/api/tickets/{ticket_id}", json={"status": "Closed"})
+
+    refused = review(client, ticket_id, reply_id, "approve", {**APPROVAL, "send_to_customer": True})
+
+    assert refused.status_code == 409
+    assert replies(client, ticket_id)[0]["status"] == "pending"

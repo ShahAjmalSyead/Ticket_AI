@@ -7,7 +7,7 @@ There are two kinds of checks: **automated tests** show that the code works, and
 ## Automated tests
 
 - **Framework:** pytest, with FastAPI's test client.
-- **Size:** 513 tests in 32 files. All pass.
+- **Size:** 587 tests in 33 files. All pass.
 - **No setup needed:** tests use an in-memory SQLite database, fake AI providers and `fakeredis`. They never touch your database and make no paid AI calls.
 
 ### Run the tests

@@ -1,15 +1,17 @@
 import {
-  $, ADMIN_API, FINISHED, TICKETS_API, agentOptions, badge, clearMessage, dateTime, esc, hours, loadAgents, request,
-  showMessage, statusBadge, tiles, whileBusy,
+  $, ADMIN_API, FINISHED, TICKETS_API, agentOptions, badge, canTakeTickets, clearMessage, dateTime, esc, hours,
+  request, showMessage, statusBadge, tiles, whileBusy,
 } from "../common.js";
 
 async function load() {
   clearMessage("page-message");
   try {
-    const [data, tickets, agents] = await Promise.all([
-      request("GET", `${ADMIN_API}/dashboard`), request("GET", TICKETS_API), loadAgents(),
+    const [data, tickets, accounts] = await Promise.all([
+      request("GET", `${ADMIN_API}/dashboard`), request("GET", TICKETS_API), request("GET", `${ADMIN_API}/users`),
     ]);
     render(data);
+    renderAccounts(accounts);
+    const agents = accounts.filter(canTakeTickets);
     renderUnassigned(tickets.filter(t => !t.assigned_to_id && !FINISHED.includes(t.status)), agents);
   } catch (err) {
     showMessage("page-message", err.message, "error");
@@ -55,7 +57,7 @@ function render(d) {
   $("per-day").innerHTML = dayChart(d.created_per_day);
   $("agent-rows").innerHTML = d.agents.map(a => `
     <tr>
-      <td>${esc(a.full_name)} ${a.is_active ? "" : badge("Deactivated", "bad")}</td>
+      <td>${esc(a.full_name)} ${a.is_active ? "" : badge("Inactive", "bad")}</td>
       <td>${a.active}</td>
       <td>${a.waiting_acceptance}</td>
       <td>${a.finished}</td>
@@ -63,11 +65,21 @@ function render(d) {
       <td>${esc(hours(a.average_resolution_hours))}</td>
       <td>${a.replies_sent}</td>
     </tr>`).join("") ||
-    `<tr><td colspan="7" class="muted">No support agents yet. <a href="users.html">Add the first one</a>.</td></tr>`;
+    `<tr><td colspan="7" class="muted">No support agents.</td></tr>`;
   $("activity").innerHTML = d.recent_activity.map(e => `
     <li><a href="index.html?ticket=${e.ticket_id}">Ticket #${e.ticket_id}</a>: ${esc(e.detail)}
       <span class="muted">${e.actor_name ? `by ${esc(e.actor_name)}` : ""} · ${esc(dateTime(e.created_at))}</span></li>`).join("") ||
     `<li class="muted">No activity recorded yet.</li>`;
+}
+
+function renderAccounts(accounts) {
+  const count = (role, active) => accounts.filter(a => a.role === role && a.is_active === active).length;
+  $("account-totals").innerHTML = tiles([
+    ["Active admins", count("admin", true)],
+    ["Inactive admins", count("admin", false)],
+    ["Active users", count("customer", true)],
+    ["Inactive users", count("customer", false)],
+  ]);
 }
 
 function renderUnassigned(tickets, agents) {

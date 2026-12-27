@@ -10,7 +10,7 @@ Previous: [Troubleshooting](14-troubleshooting.md) | [Documentation home](README
 - Search compares words. It misses questions that use completely different words from the document.
 - The checks on replies compare words and figures, not meaning.
 - Nobody is notified of an escalation.
-- Approved replies must be copied into the conversation by hand, and no email is sent.
+- Customers read replies on their ticket. No email is sent.
 - The ticket list has no pages and no text search.
 - A document cannot be edited, and scanned PDFs cannot be read.
 - Model prices are not updated automatically.

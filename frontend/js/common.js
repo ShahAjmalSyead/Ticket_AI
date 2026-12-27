@@ -13,7 +13,7 @@ export const EVALUATIONS_API = "/api/evaluations";
 export const ADMIN_API = "/api/admin";
 export const AGENT_API = "/api/agent";
 
-export const ROLE_NAMES = { customer: "Customer", support_agent: "Support agent", admin: "Administrator" };
+export const ROLE_NAMES = { customer: "User", support_agent: "Support agent", admin: "Admin" };
 // No more work is expected on a ticket with one of these statuses.
 export const FINISHED = ["Resolved", "Closed"];
 
@@ -78,7 +78,7 @@ export function saveSession(data) {
 }
 
 export function isStaff() {
-  return ["support_agent", "admin"].includes(session()?.role);
+  return session()?.role === "support_agent" || isAdmin();
 }
 
 export function isAdmin() {
@@ -200,10 +200,13 @@ export function statusBadge(status) {
   return badge(status, tone);
 }
 
+// Whether tickets can be assigned to this account.
+export const canTakeTickets = (a) => a.role === "support_agent" && a.is_active && !a.is_service;
+
 // Support agents who can be given a ticket. Admins only.
 export async function loadAgents() {
   const agents = await request("GET", `${ADMIN_API}/users?role=support_agent`);
-  return agents.filter(a => a.is_active && !a.is_service);
+  return agents.filter(canTakeTickets);
 }
 
 export function agentOptions(agents, selectedId, emptyLabel) {

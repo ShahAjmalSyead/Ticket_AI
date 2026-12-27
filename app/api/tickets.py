@@ -278,7 +278,7 @@ def assist_ticket_stream(
             yield from draft()
         except Exception as exc:
             logger.error("Streamed reply failed: %s", type(exc).__name__)
-            yield _sse("error", {"detail": "The reply could not be created. Please try again."})
+            yield sse("error", {"detail": "The reply could not be created. Please try again."})
 
     def draft() -> Generator[str, None, None]:
         steps = service.assist_steps(
@@ -290,22 +290,22 @@ def assist_ticket_stream(
         )
         while True:
             try:
-                yield _sse("progress", {"step": next(steps)})
+                yield sse("progress", {"step": next(steps)})
             except StopIteration as finished:
                 result = finished.value
                 break
         result = reviews.save_draft(ticket_id, result)
-        yield _sse("status", {"status": result.status, "citations": len(result.citations)})
+        yield sse("status", {"status": result.status, "citations": len(result.citations)})
         text = result.suggested_response or ""
         for word in text.split(" "):
             if word:
-                yield _sse("token", {"text": word + " "})
-        yield _sse("done", json.loads(result.model_dump_json()))
+                yield sse("token", {"text": word + " "})
+        yield sse("done", json.loads(result.model_dump_json()))
 
     # Without these headers a proxy can hold events back until the reply is complete.
     headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
     return StreamingResponse(events(), media_type="text/event-stream", headers=headers)
 
 
-def _sse(event: str, data: dict) -> str:
+def sse(event: str, data: dict) -> str:
     return f"event: {event}\n" f"data: {json.dumps(data)}\n\n"

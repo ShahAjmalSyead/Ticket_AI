@@ -13,7 +13,7 @@ def can_access(user: User, ticket: Ticket) -> bool:
     Admins: every ticket. Agents: tickets assigned to them. Customers: tickets they opened.
     The MCP service account works for whichever person approved a change, so it can open any ticket.
     """
-    if user.role == Role.ADMIN or user.is_service:
+    if user.is_admin or user.is_service:
         return True
     if user.role == Role.SUPPORT_AGENT:
         return ticket.assigned_to_id == user.id
@@ -38,7 +38,7 @@ class TicketService:
 
     def list_for(self, user: User, escalated: bool | None = None) -> list[Ticket]:
         """The tickets this user may open (the same rule as can_access)."""
-        if user.role == Role.ADMIN or user.is_service:
+        if user.is_admin or user.is_service:
             return self.repo.get_all(escalated)
         if user.role == Role.SUPPORT_AGENT:
             return self.repo.get_all(escalated, assigned_to_id=user.id)

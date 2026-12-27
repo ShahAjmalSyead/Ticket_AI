@@ -24,3 +24,15 @@ Description: {description}
 Knowledge passages:
 {passages}
 """
+
+# Added to the prompt above when a reviewer asked for changes.
+CHANGES_PROMPT = """
+A support agent reviewed your earlier answer and asked for changes. Write a new answer that follows
+their requests. The rules above still apply: use only the passages, and do not invent anything.
+
+Your earlier recommended resolution:
+{previous}
+
+Requested changes, oldest first:
+{requests}
+"""

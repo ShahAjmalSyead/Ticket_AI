@@ -12,10 +12,21 @@
   <header id="sidebar"></header>
 
   <main>
-    <div class="page-head">
-      <h1>Admin dashboard</h1>
-      <p>All ticket activity, and the work of each support agent.</p>
+    <div class="page-head with-action">
+      <div>
+        <h1>Admin dashboard</h1>
+        <p>All ticket activity and accounts.</p>
+      </div>
+      <a class="button" href="users.html?create=admin">Create Admin</a>
     </div>
+
+    <section>
+      <div class="section-head">
+        <h2>Accounts</h2>
+        <a href="users.html">Manage accounts</a>
+      </div>
+      <div id="account-totals" class="tiles"></div>
+    </section>
 
     <section>
       <div class="section-head">
@@ -60,8 +71,7 @@
 
     <section>
       <div class="section-head">
-        <h2>Support agents</h2>
-        <a href="users.html">Manage accounts</a>
+        <h2>Work of each agent</h2>
       </div>
       <div class="table-wrap">
         <table>

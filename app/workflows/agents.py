@@ -8,39 +8,50 @@
 """
 
 import json
+import logging
 import re
+import time
 from datetime import datetime, timezone
 
 from langgraph.types import interrupt
 
 from app.core.exceptions import AIProviderError
+from app.core.redaction import redact
 from app.integrations.base import AIProvider, ChatMessage
 from app.workflows.mcp_client import ToolCallError
-from app.workflows.prompts import ANALYSIS_PROMPT
+from app.workflows.prompts import ANALYSIS_PROMPT, CHANGES_PROMPT
 from app.workflows.routing import supervise
 from app.workflows.state import AgentAnalysis, Evidence, ProposedAction, WorkflowState
-from support_mcp.catalog import EXECUTION_TOOLS
+from support_mcp.catalog import BY_NAME, EXECUTION_TOOLS
+
+logger = logging.getLogger(__name__)
 
 RESEARCH_TOP_K = 4
 
 
-def _event(agent: str, event: str, detail: str) -> dict:
-    return {
+def log_event(agent: str, event: str, detail: str, started: float | None = None, **extra) -> dict:
+    """One log line. started is the time.monotonic() at which the work began."""
+    line = {
         "agent": agent,
         "event": event,
         "at": datetime.now(timezone.utc).isoformat(),
-        "detail": detail,
+        "detail": redact(detail),
+        **extra,
     }
+    if started is not None:
+        line["duration_ms"] = round((time.monotonic() - started) * 1000)
+    return line
 
 
 def supervisor_node(state: WorkflowState) -> dict:
     decision = supervise(state)
     detail = decision.get("stop_reason") or f"next: {decision['next_step']}"
-    return {**decision, "events": [_event("supervisor", "decided", detail)]}
+    return {**decision, "events": [log_event("supervisor", "decided", detail)]}
 
 
 def make_research_agent(retriever):
     def research(state: WorkflowState) -> dict:
+        started = time.monotonic()
         rounds = state.get("research_rounds", 0) + 1
         # The first search uses the whole ticket. A retry uses only the subject, to find looser matches.
         query = state["subject"] if rounds > 1 else f"{state['subject']} {state['description']}"
@@ -59,7 +70,7 @@ def make_research_agent(retriever):
         return {
             "research_rounds": rounds,
             "evidence": evidence,
-            "events": [_event("research", "searched", f"round {rounds}: {len(evidence)} passages")],
+            "events": [log_event("research", "searched", f"round {rounds}: {len(evidence)} passages", started)],
         }
 
     return research
@@ -77,6 +88,14 @@ def _parse_analysis(text: str) -> AgentAnalysis:
     return AgentAnalysis.model_validate(json.loads(cleaned))
 
 
+def _failed_calls(provider: AIProvider) -> list[dict]:
+    """A log line for each failed try of the latest AI call. The provider wrapper retries by itself."""
+    return [
+        log_event("analysis", "call_failed", f"try {number}, {f['provider']} {f['model']}: {f['error']}")
+        for number, f in enumerate(getattr(provider, "failures", []), start=1)
+    ]
+
+
 def make_analysis_agent(provider: AIProvider):
     def analyse(state: WorkflowState) -> dict:
         evidence = state.get("evidence", [])
@@ -85,18 +104,30 @@ def make_analysis_agent(provider: AIProvider):
             description=state["description"],
             passages=_passages_text(evidence),
         )
+        requests = [r["note"] for r in state.get("approvals", []) if r["decision"] == "request_changes"]
+        if requests:
+            prompt += CHANGES_PROMPT.format(
+                previous=state["analysis"]["recommended_resolution"],
+                requests="\n".join(f"- {note}" for note in requests),
+            )
+        started = time.monotonic()
         try:
             turn = provider.chat([ChatMessage(role="user", content=prompt)], [])
             analysis = _parse_analysis(turn.text or "")
         except AIProviderError:
             return {
                 "error": "The AI could not analyze this ticket. A person should take it.",
-                "events": [_event("analysis", "failed", "AI provider error")],
+                "retryable": True,
+                "events": [*_failed_calls(provider), log_event("analysis", "failed", "AI provider error", started)],
             }
         except (ValueError, json.JSONDecodeError):
             return {
                 "error": "The AI's answer could not be read. A person should take it.",
-                "events": [_event("analysis", "failed", "answer was not valid JSON")],
+                "retryable": True,
+                "events": [
+                    *_failed_calls(provider),
+                    log_event("analysis", "failed", "answer was not valid JSON", started),
+                ],
             }
 
         known = {e["chunk_id"] for e in evidence}
@@ -108,7 +139,14 @@ def make_analysis_agent(provider: AIProvider):
         analysis.sources_used = cited
         return {
             "analysis": analysis.model_dump(),
-            "events": [_event("analysis", "analysed", f"confidence {analysis.confidence:.2f}, {len(cited)} sources")],
+            "decision": None,  # a new answer needs a new decision
+            "proposed_actions": [],
+            "events": [
+                *_failed_calls(provider),
+                log_event(
+                    "analysis", "analysed", f"confidence {analysis.confidence:.2f}, {len(cited)} sources", started
+                ),
+            ],
         }
 
     return analyse
@@ -137,10 +175,16 @@ def execution_node(state: WorkflowState) -> dict:
     proposals = [action.model_dump() for action in plan_actions(state)]
     # The graph pauses here. It resumes only when a support agent sends a decision.
     answer = interrupt({"proposed_actions": proposals})
+    # This function runs again from the top after the pause, so both lines get the time things really happened.
+    waiting_since = state["events"][-1]["at"]
     return {
         "proposed_actions": proposals,
         "decision": answer,
-        "events": [_event("execution", "waiting_for_approval", f"{len(proposals)} proposed actions")],
+        "approvals": [answer],
+        "events": [
+            log_event("execution", "waiting_for_approval", f"{len(proposals)} proposed actions", at=waiting_since),
+            log_event("reviewer", answer["decision"], f"plan version {answer['plan_version']}", at=answer["at"]),
+        ],
     }
 
 
@@ -148,6 +192,7 @@ def execution_node(state: WorkflowState) -> dict:
 ACTION_TOOLS = {"add_internal_note": "add_internal_note", "set_status": "update_ticket_status"}
 # A call that failed for a passing reason (timeout, server down) is tried this many times in total.
 MAX_TOOL_ATTEMPTS = 2
+TOOL_RETRY_WAIT_SECONDS = 0.5
 
 
 def _tool_arguments(index: int, proposal: dict, run_id: str) -> tuple[str, dict]:
@@ -163,43 +208,52 @@ def _tool_arguments(index: int, proposal: dict, run_id: str) -> tuple[str, dict]
     return name, {"ticket_id": proposal["ticket_id"], "status": proposal["value"], "run_id": run_id}
 
 
-def _call_tool(tools, name: str, arguments: dict) -> dict:
-    for attempt in range(1, MAX_TOOL_ATTEMPTS + 1):
-        try:
-            return tools.call(name, arguments)
-        except ToolCallError as exc:
-            if not exc.transient or attempt == MAX_TOOL_ATTEMPTS:
-                raise
-    raise AssertionError("unreachable")
-
-
 def make_apply_agent(tools):
-    """Makes the approved changes through the MCP tools, one at a time. Stops at the first failure."""
+    """Makes the approved changes through the MCP tools. Stops at the first failure.
+
+    It makes one change each time it runs, and the supervisor sends the run back here for the next one.
+    So progress is saved after every change, and a restart never repeats a change that was saved.
+    """
 
     def apply(state: WorkflowState) -> dict:
         run_id = state["run_id"]
         proposals = state.get("proposed_actions", [])
         applied = list(state.get("applied", []))
         done = {entry["index"] for entry in applied}
+        index = next(i for i in range(len(proposals)) if i not in done)
+        name, arguments = _tool_arguments(index, proposals[index], run_id)
+        if name not in EXECUTION_TOOLS:
+            return {
+                "apply_error": "A proposed action uses a tool this workflow may not call.",
+                "retryable": False,
+                "events": [log_event("apply", "refused", name, action_index=index)],
+            }
+
+        # A write is only sent again if the catalog says that repeating it is harmless.
+        max_attempts = MAX_TOOL_ATTEMPTS if BY_NAME[name].retryable else 1
         events = []
-        for index, proposal in enumerate(proposals):
-            if index in done:
-                continue  # already made before a restart: never made twice
-            name, arguments = _tool_arguments(index, proposal, run_id)
-            if name not in EXECUTION_TOOLS:
-                return {"applied": applied, "apply_error": "A proposed action uses a tool this workflow may not call.",
-                        "events": [_event("apply", "refused", name)]}
+        for attempt in range(1, max_attempts + 1):
+            started = time.monotonic()
+            about = {"action_index": index, "attempt": attempt}
             try:
-                _call_tool(tools, name, arguments)
+                tools.call(name, arguments)
             except ToolCallError as exc:
-                events.append(_event("apply", "failed", f"{name}: {exc.code}"))
+                logger.warning("Workflow %s: %s try %d failed (%s).", run_id, name, attempt, exc.code)
+                if exc.transient and attempt < max_attempts:
+                    events.append(log_event("apply", "retrying", f"{name}: {exc.code}, try {attempt}", started, **about))
+                    time.sleep(TOOL_RETRY_WAIT_SECONDS)
+                    continue
+                events.append(log_event("apply", "failed", f"{name}: {exc.code}, try {attempt}", started, **about))
+                stopped = f"Stopped after {len(applied)} of {len(proposals)} approved actions"
                 return {
-                    "applied": applied,
-                    "apply_error": f"Stopped after {len(applied)} of {len(proposals)} approved actions: {exc.message}",
+                    "apply_error": f"{stopped}: {redact(exc.message)}",
+                    "retryable": exc.transient,
                     "events": events,
                 }
-            applied.append({"index": index, "tool": name})
-            events.append(_event("apply", "applied", f"{name} on ticket {proposal['ticket_id']}"))
-        return {"applied": applied, "events": events}
+            events.append(
+                log_event("apply", "applied", f"{name} on ticket {proposals[index]['ticket_id']}", started, **about)
+            )
+            return {"applied": [*applied, {"index": index, "tool": name}], "events": events}
+        raise AssertionError("unreachable")
 
     return apply

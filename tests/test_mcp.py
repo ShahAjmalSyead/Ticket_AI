@@ -9,8 +9,9 @@ import httpx
 import pytest
 import uvicorn
 
-from app.workflows.mcp_client import MCPToolClient, ToolCallError
-from support_mcp.backend import BackendError
+from app.repositories.note_repository import NoteRepository
+from app.workflows.mcp_client import TRANSIENT_CODES, MCPToolClient, ToolCallError
+from support_mcp.backend import BackendClient, BackendError
 from support_mcp.catalog import BY_NAME
 from support_mcp.server import BearerTokenAuth, build_app, build_mcp
 from support_mcp.tools import SupportTools, ToolFailure
@@ -223,3 +224,31 @@ def test_the_client_refuses_a_tool_that_is_not_in_the_catalog():
         MCPToolClient("http://127.0.0.1:1/mcp", TOKEN, timeout_seconds=1).call("run_sql", {"query": "drop"})
 
     assert exc.value.code == "unknown_tool"
+
+
+@pytest.mark.parametrize(
+    "error, code", [(httpx.ConnectError("refused at http://secret-host"), 503), (httpx.ReadTimeout("slow"), 504)]
+)
+def test_a_support_system_that_is_down_is_a_passing_problem(error, code):
+    def fail(request):
+        raise error
+
+    backend = BackendClient("http://app", "a@example.com", "x", 1, transport=httpx.MockTransport(fail))
+    with pytest.raises(ToolFailure) as failure:
+        SupportTools(backend).get_ticket(1)
+    assert failure.value.code == f"backend_{code}" and failure.value.code in TRANSIENT_CODES
+    assert "secret-host" not in str(failure.value)
+
+
+def test_two_notes_with_one_key_at_the_same_moment_add_one_note(client, sample_ticket, monkeypatch):
+    ticket_id = client.post("/api/tickets", json=sample_ticket).json()["id"]
+    body = {"text": "Checked", "idempotency_key": "run:0"}
+    first = client.post(f"/api/tickets/{ticket_id}/notes", json=body).json()
+
+    # The second request looks before the first one has saved, so it finds nothing and tries to add the note.
+    real, looks = NoteRepository.by_key, []
+    monkeypatch.setattr(NoteRepository, "by_key", lambda self, key: real(self, key) if looks else looks.append(key))
+    second = client.post(f"/api/tickets/{ticket_id}/notes", json=body)
+
+    assert second.status_code == 201 and second.json()["id"] == first["id"]
+    assert len(client.get(f"/api/tickets/{ticket_id}/notes").json()) == 1

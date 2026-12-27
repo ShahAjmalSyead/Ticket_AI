@@ -14,7 +14,7 @@ class ReplyDraft(Base):
     """One AI draft for a ticket, and what the support agent decided about it.
 
     status: pending, approved, rejected, or superseded (a newer draft replaced it before review).
-    Approving only records the decision. The system never sends anything to a customer.
+    An approved reply can be sent to the customer, into the conversation on the ticket.
     """
 
     __tablename__ = "reply_drafts"
@@ -31,3 +31,5 @@ class ReplyDraft(Base):
     review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # When the approved text was sent to the customer. Empty if it was only approved.
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

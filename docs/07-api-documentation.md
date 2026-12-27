@@ -8,7 +8,7 @@ Previous: [Functional documentation](06-functional-documentation.md) | [Document
 |---|---|
 | Base URL in development | `http://127.0.0.1:8000` |
 | Format | JSON. Document upload uses `multipart/form-data` |
-| Authentication | `POST /api/auth/login` returns `access_token`. Send it as `Authorization: Bearer <token>`. All endpoints except login and register need it. See [Accounts and roles](#accounts-and-roles) |
+| Authentication | `POST /api/auth/login` returns `access_token`. Send it as `Authorization: Bearer <token>`. All endpoints except login, register and first-admin need it. See [Accounts and roles](#accounts-and-roles) |
 | Interactive pages | `/docs` and `/redoc` |
 | Machine-readable description | `/openapi.json` |
 
@@ -122,10 +122,12 @@ Who may use what is listed in [Security](11-security.md#authentication-and-autho
 |---|---|---|
 | `POST /api/auth/register` | Anyone | Create a customer account. It can never create staff |
 | `POST /api/auth/login` | Anyone | Sign in with `email` and `password`. The optional `portal` (`customer` or `staff`) refuses the other kind of account with `403` |
+| `GET` and `POST /api/auth/first-admin` | Anyone on the computer that runs the app | Whether there is no admin yet, and creating the first one. `403` once there is one |
 | `GET /api/auth/me` | Signed in | Your own account |
-| `POST /api/auth/staff` | Admin | Create a `support_agent` or `admin` account |
-| `GET /api/admin/users` | Admin | All accounts. `?role=` filters |
-| `PATCH /api/admin/users/{id}` | Admin | Change `full_name`, `role` or `is_active`. `409` for your own role or access |
+| `POST /api/auth/staff` | Admin | Create an `admin` or `support_agent` account. `is_active: false` makes it inactive |
+| `GET /api/admin/users` | Admin | All accounts. `?role=` filters. `can_manage` tells whether you may change the account |
+| `PATCH /api/admin/users/{id}` | Admin | Change `full_name`, `email`, `password`, `role` or `is_active`. `409` for your own role or access, or an email in use |
+| `DELETE /api/admin/users/{id}` | Admin | Delete an account. Its tickets and messages stay. `409` for your own account |
 | `GET /api/admin/dashboard` | Admin | Statistics, workload of each agent, latest activity |
 | `PUT /api/admin/tickets/{id}/assignment` | Admin | `{"agent_id": 3}` assigns, `{"agent_id": null}` takes back |
 | `GET /api/agent/dashboard` | Agent | Your own workload and performance |
@@ -395,12 +397,13 @@ Lists every draft of the ticket, newest first. **Errors:** `404`.
 
 ### POST /api/tickets/{ticket_id}/replies/{reply_id}/approve
 
-Records the text the agent approved. Nothing is sent.
+Records the text the agent approved. It reaches the customer only with `send_to_customer`, as a message on the ticket from the signed-in person.
 
 | Field | Type | Required | Rules |
 |---|---|---|---|
 | `agent_name` | string | Yes | 1 to 100 characters |
 | `final_response` | string | Yes | 1 to 10,000 characters |
+| `send_to_customer` | boolean | No | Default `false`. `409` on a closed ticket |
 
 ```json
 {
@@ -429,6 +432,19 @@ Records the text the agent approved. Nothing is sent.
 ```
 
 **Response `200`:** the draft object. **Errors:** `404`, `409`.
+
+## Agent workflow
+
+For staff who may open the ticket. How it works is in [Agent workflow](16-agent-workflow.md).
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/workflows/tickets/{ticket_id}` | Start a run and wait until it pauses or ends |
+| `POST /api/workflows/tickets/{ticket_id}/stream` | The same as server-sent events: `log` for each step, then `done` or `error` |
+| `GET /api/workflows/{run_id}` | Status, sources, analysis, plan, approvals, log, and the `report` once it is finished |
+| `POST /api/workflows/{run_id}/decision` | `decision` is `approve`, `reject` or `request_changes` (needs a `note`). `plan_version` is the version you read; `409` if there is a newer one |
+| `POST /api/workflows/{run_id}/continue` | Continue a run that has `can_continue: true`. `409` if it cannot be continued, or if another request is working on it |
+| `GET /api/tickets/{ticket_id}/history` | All runs and internal notes of a ticket |
 
 ## Knowledge base
 

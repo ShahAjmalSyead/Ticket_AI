@@ -91,11 +91,22 @@ stateDiagram-v2
     running --> awaiting_approval: proposals ready
     awaiting_approval --> running: approve (making changes)
     awaiting_approval --> rejected: reject
+    awaiting_approval --> running: request changes (new analysis and plan)
     running --> completed: all approved changes made
     running --> escalated: not confident / no passages
     running --> failed: AI error or a change could not be made
     running --> failed: approved change refused or timed out
+    running --> interrupted: the server stopped
+    interrupted --> running: continue
+    failed --> running: continue (only if the AI or tool server was unavailable)
 ```
+
+When changes are requested, the analysis agent answers again with the reviewer's note, and the new plan waits
+for a decision. This is possible three times. A decision names the plan version it is about, so nobody can
+approve a plan they have not seen. Every decision is kept in `approvals`, with the name, time and note.
+
+Staff use all of this on the **Agent workflow** page. Its log has step names, counts and error codes only,
+never prompts, keys or customer details. Customers cannot reach any workflow endpoint.
 
 ## 5. The MCP tools
 
@@ -120,13 +131,33 @@ refused before any call is made to the backend.
 
 | Situation | What happens |
 |---|---|
-| The MCP server is not running | Transient: tried again once more, then the run is `failed` |
-| A call takes longer than `MCP_TIMEOUT_SECONDS` (default 10) | Transient: tried again once more, then `failed` |
+| The AI does not answer | Bounded retries (`LLM_MAX_RETRIES`, `LLM_TIMEOUT_SECONDS`, `LLM_RETRY_BUDGET_SECONDS`), then the fallback, then `failed`. Can be continued |
+| The MCP server, or the app behind it, is not running | Transient: tried again once more, then the run is `failed`. Can be continued |
+| A call takes longer than `MCP_TIMEOUT_SECONDS` (default 10) | Transient: tried again once more, then `failed`. Can be continued |
 | The server refuses a change (not approved, wrong ticket, not in plan) | Not retried; the run is `failed` with the reason |
 | The first change works but the second fails | The run is `failed`; the first change stays, and it is never repeated |
-| The workflow restarts after a change was made | The `applied` list in the saved state stops it being made twice |
+| The server stops in the middle of a run | The run becomes `interrupted` and can be continued from its last saved step |
+| It stops after a change was made | The `applied` list in the saved state stops it being made twice |
+| It stops after a change, before that was saved | The change is sent again. This is harmless: a note key is stored once, and setting the same status again changes nothing |
+| Two requests at the same moment | The run is reserved in the database (`busy_until`), so the second one gets `409` |
 
 Only the apply step makes changes. Research and analysis never change tickets.
+
+A write is sent again only if `support_mcp/catalog.py` marks its tool as `retryable`. Set it to `False` for a new
+tool that is not harmless to repeat; the workflow then sends it once.
+
+`busy_until` is four minutes after the latest step. A run can be continued once that time has passed, so
+after a crash there can be a short wait. A continued run keeps its approval, and a plan nobody approved still waits.
+
+### What is recorded
+
+- **For each run:** start, end, current step, status, and every decision with name, time and note.
+- **For each step:** agent, result, time and how long it took. For each tool call also the action and the try.
+- **Failed tries** of the AI and the tools, and every time a run was interrupted or continued.
+- **The final report:** ticket summary, task plan, sources, analysis, resolution, actions tried, decisions, outcome.
+
+`app/core/redaction.py` removes emails, keys, passwords and long numbers from log lines. The log has no prompts,
+customer names or messages. The saved workflow state does hold the ticket text, because the agents need it to continue.
 
 ## 7. Starting, stopping and connecting
 
