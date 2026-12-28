@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Callable
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.encoders import jsonable_encoder
@@ -11,11 +12,13 @@ from app.api.tickets import get_ai_provider, sse
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.exceptions import (
+    ApprovalNotFoundError,
     TicketNotFoundError,
     TooManyPlanChangesError,
     WorkflowBusyError,
     WorkflowCannotContinueError,
     WorkflowNotAwaitingDecisionError,
+    WorkflowNotFinishedError,
     WorkflowPlanChangedError,
     WorkflowRunNotFoundError,
 )
@@ -23,7 +26,7 @@ from app.integrations.base import AIProvider
 from app.models.user import User
 from app.models.workflow import WorkflowRun
 from app.repositories.knowledge_repository import KnowledgeRepository
-from app.schemas.workflow import WorkflowDecisionRequest
+from app.schemas.workflow import ApprovalDecision, ApprovalResponse, WorkflowDecisionRequest
 from app.services.cache import CacheBackend
 from app.services.embeddings import Embedder
 from app.services.resolved_tickets import ResolvedTicketSearch
@@ -120,6 +123,39 @@ def get_workflow(run_id: str, service: WorkflowService = Depends(get_workflow_se
         raise HTTPException(status_code=404, detail=str(exc))
 
 
+@router.get("/{run_id}/report", dependencies=[Depends(require_run_access)])
+def get_workflow_report(run_id: str, service: WorkflowService = Depends(get_workflow_service)):
+    """The final report of a finished run."""
+    try:
+        return service.report(run_id)
+    except WorkflowNotFinishedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@router.get("/{run_id}/events", dependencies=[Depends(require_run_access)])
+def get_workflow_events(run_id: str, service: WorkflowService = Depends(get_workflow_service)):
+    """The log of the run, oldest first: which agent did what, and when. It holds no prompts or ticket text."""
+    return service.snapshot(run_id)["events"]
+
+
+@router.get("/{run_id}/approvals", response_model=list[ApprovalResponse], dependencies=[Depends(require_run_access)])
+def list_approvals(run_id: str, service: WorkflowService = Depends(get_workflow_service)):
+    """The plans of this run that were decided on, and the one that is waiting for a decision."""
+    return service.approvals(run_id)
+
+
+@router.post("/{run_id}/approvals/{approval_id}", dependencies=[Depends(require_run_access)])
+def decide_approval(
+    run_id: str,
+    approval_id: int,
+    body: ApprovalDecision,
+    user: User = Depends(require_staff),
+    service: WorkflowService = Depends(get_workflow_service),
+):
+    """Decide on one plan. The same as /decision, but it always names the plan, so a newer one is never decided by mistake."""
+    return _decide(user, lambda: service.decide_approval(run_id, approval_id, body.decision, user, body.note))
+
+
 @router.post("/{run_id}/decision", dependencies=[Depends(require_run_access)])
 def decide_workflow(
     run_id: str,
@@ -131,11 +167,16 @@ def decide_workflow(
 
     Asking for changes makes a new plan, which waits for a decision again. Nothing is changed until a plan is approved.
     """
+    return _decide(user, lambda: service.decide(run_id, body.decision, user, body.note, body.plan_version))
+
+
+def _decide(user: User, decide: Callable[[], dict]) -> dict:
+    """The rules and errors that both ways to decide share."""
     if user.is_service:
         raise HTTPException(status_code=403, detail="Only a person can decide on a workflow run")
     try:
-        return service.decide(run_id, body.decision, user, body.note, body.plan_version)
-    except WorkflowRunNotFoundError as exc:
+        return decide()
+    except (WorkflowRunNotFoundError, ApprovalNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except (
         WorkflowBusyError,

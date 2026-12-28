@@ -751,6 +751,63 @@ def test_useful_log_text_stays_readable():
     assert redact("add_internal_note on ticket 12, try 2") == "add_internal_note on ticket 12, try 2"
 
 
+# ---- Report, log and approvals on their own ----
+
+def test_the_report_and_log_have_their_own_address(workflow):
+    ticket_id = open_payment_ticket(workflow)
+    url = f"/api/workflows/{workflow.post(f'/api/workflows/tickets/{ticket_id}').json()['run_id']}"
+    assert workflow.get(f"{url}/report").status_code == 409  # not finished
+
+    workflow.post(f"{url}/approvals/1", json={"decision": "approve"})
+
+    run = workflow.get(url).json()
+    assert workflow.get(f"{url}/report").json() == run["report"] and run["report"]["outcome"] == "completed"
+    assert workflow.get(f"{url}/events").json() == run["events"]
+    assert "declined at checkout" not in workflow.get(f"{url}/events").text
+
+
+def test_each_plan_is_an_approval_of_its_own(workflow):
+    ticket_id = open_payment_ticket(workflow)
+    url = f"/api/workflows/{workflow.post(f'/api/workflows/tickets/{ticket_id}').json()['run_id']}/approvals"
+
+    first = workflow.get(url).json()
+    assert [(a["id"], a["status"], a["decided_at"]) for a in first] == [(1, "pending", None)]
+    assert [a["action"] for a in first[0]["proposed_actions"]] == ["add_internal_note", "set_status"]
+
+    assert workflow.post(f"{url}/2", json={"decision": "approve"}).status_code == 404  # there is no second plan yet
+    assert workflow.post(f"{url}/1", json={"decision": "request_changes"}).status_code == 422  # needs a note
+    assert workflow.post(f"{url}/1", json={"decision": "request_changes", "note": "Shorter"}).status_code == 200
+    assert workflow.post(f"{url}/1", json={"decision": "approve"}).status_code == 409  # already decided
+    assert workflow.post(f"{url}/2", json={"decision": "approve"}).json()["status"] == "completed"
+    assert workflow.post(f"{url}/2", json={"decision": "reject"}).status_code == 409
+
+    done = workflow.get(url).json()
+    assert [(a["id"], a["status"], a["note"]) for a in done] == [(1, "changes_requested", "Shorter"), (2, "approved", None)]
+    assert done[0]["proposed_actions"] is None and len(done[1]["proposed_actions"]) == 2
+    assert done[1]["reviewer_name"] == "Test Admin"
+
+
+def test_the_new_addresses_follow_the_same_access_rules(open_client, provider):
+    http = open_client
+    make_user("boss@example.com", Role.ADMIN)
+    make_user("agent@example.com", Role.SUPPORT_AGENT)
+    boss, agent, buyer = sign_in(http, "boss@example.com"), sign_in(http, "agent@example.com"), customer(http, "ali@example.com")
+    load_payment_guide(http, boss)
+    ticket_id = open_payment_ticket(http, headers=buyer)
+    app.dependency_overrides[get_ai_provider] = lambda: provider
+    url = f"/api/workflows/{http.post(f'/api/workflows/tickets/{ticket_id}', headers=boss).json()['run_id']}"
+
+    decision = {"decision": "approve"}
+    for path in (f"{url}/report", f"{url}/events", f"{url}/approvals"):
+        # 401 signed out, 403 for a customer (even on their own ticket), 404 for an agent without the ticket
+        assert [http.get(path, headers=h).status_code for h in ({}, buyer, agent)] == [401, 403, 404], path
+    assert [http.post(f"{url}/approvals/1", json=decision, headers=h).status_code for h in ({}, buyer, agent)] == [401, 403, 404]
+    for path in ("/api/mcp/tools", "/api/mcp/health"):
+        assert [http.get(path, headers=h).status_code for h in ({}, buyer)] == [401, 403], path
+    assert http.get("/api/mcp/tools", headers=agent).status_code == 200
+    assert http.get(f"{url}/approvals", headers=boss).json()[0]["status"] == "pending"
+
+
 # ---- Earlier resolved tickets as evidence ----
 
 def solved_ticket(http, answer, status="Resolved", subject="Card payment declined", **ticket):
@@ -1033,6 +1090,19 @@ def waiting_run(team, provider):  # noqa: F811
     return SimpleNamespace(ticket_id=ticket_id, run_id=run_id, tools=tools)
 
 
+def test_people_without_permission_cannot_decide_and_nothing_happens(team, service, waiting_run):  # noqa: F811
+    for url in (f"/api/workflows/{waiting_run.run_id}/decision", f"/api/workflows/{waiting_run.run_id}/approvals/1"):
+        for headers, code in [({}, 401), (team.ali, 403), (team.zoe, 403), (team.omar, 404), (service, 403)]:
+            for decision in ("approve", "reject"):
+                assert team.http.post(url, json={"decision": decision}, headers=headers).status_code == code, url
+
+    run = team.http.get(f"/api/workflows/{waiting_run.run_id}", headers=team.sara).json()
+    assert (run["status"], run["decision"], run["approvals"]) == ("awaiting_approval", None, [])
+    assert waiting_run.tools.calls == []
+    ticket = team.http.get(f"/api/tickets/{waiting_run.ticket_id}", headers=team.ali).json()
+    assert ticket["status"] == "Open"
+
+
 def test_the_tools_give_a_customer_account_no_staff_powers(team, waiting_run):  # noqa: F811
     """Even with the server's token: the support system checks the account behind every tool call."""
     tools, about = waiting_run.tools, {"ticket_id": waiting_run.ticket_id, "run_id": waiting_run.run_id}
@@ -1051,6 +1121,27 @@ def test_the_tools_give_a_customer_account_no_staff_powers(team, waiting_run):  
         assert tools.call("list_tickets", {}) == []
     finally:
         del team.http.headers["Authorization"]
+
+
+def test_the_customer_sees_the_new_status_but_nothing_internal(team, service, waiting_run, provider):  # noqa: F811
+    secret = provider.answer["recommended_resolution"]
+    team.http.headers.update(service)  # the account the tool server uses
+    try:
+        url = f"/api/workflows/{waiting_run.run_id}/decision"
+        done = team.http.post(url, json={"decision": "approve"}, headers=team.sara).json()
+    finally:
+        del team.http.headers["Authorization"]
+    assert done["status"] == "completed" and done["report"]["recommended_resolution"] == secret
+
+    url = f"/api/tickets/{waiting_run.ticket_id}"
+    pages = [team.http.get(path, headers=team.ali) for path in (url, "/api/tickets", f"{url}/messages")]
+    assert [page.status_code for page in pages] == [200, 200, 200]
+    assert pages[0].json()["status"] == "Under Review"
+    for page in pages:
+        for private in (secret, "AI suggestion", waiting_run.run_id, provider.answer["likely_cause"], "Payments"):
+            assert private not in page.text, private
+    for path in (f"{url}/notes", f"{url}/history", f"/api/workflows/{waiting_run.run_id}/report"):
+        assert team.http.get(path, headers=team.ali).status_code == 403
 
 
 def test_the_server_log_holds_no_secrets_when_a_tool_fails(workflow, tools, caplog):

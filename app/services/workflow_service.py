@@ -11,11 +11,13 @@ from sqlalchemy import or_, update
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import (
+    ApprovalNotFoundError,
     TicketNotFoundError,
     TooManyPlanChangesError,
     WorkflowBusyError,
     WorkflowCannotContinueError,
     WorkflowNotAwaitingDecisionError,
+    WorkflowNotFinishedError,
     WorkflowPlanChangedError,
     WorkflowRunNotFoundError,
 )
@@ -32,6 +34,7 @@ logger = logging.getLogger(__name__)
 
 AWAITING_APPROVAL = "awaiting_approval"
 FINAL_STATUSES = ("completed", "rejected", "escalated", "failed")
+DECIDED = {"approve": "approved", "reject": "rejected", "request_changes": "changes_requested"}
 INTERRUPTED = "interrupted"  # the server stopped in the middle of the run
 # How long a run stays reserved after its latest step. Longer than the slowest step: an AI call with all
 # its retries and the fallback. After a crash, the run can be continued once this time has passed.
@@ -206,6 +209,39 @@ class WorkflowService:
 
     def snapshot(self, run_id: str) -> dict:
         return self._snapshot(run_id)
+
+    def report(self, run_id: str) -> dict:
+        report = self._snapshot(run_id)["report"]
+        if report is None:
+            raise WorkflowNotFinishedError()
+        return report
+
+    def approvals(self, run_id: str) -> list[dict]:
+        """Every plan of the run that was decided on, and the one that is waiting now."""
+        run = self._snapshot(run_id)
+        result = [
+            {
+                "id": number,
+                "status": DECIDED[review["decision"]],
+                "proposed_actions": None,
+                "note": review.get("note"),
+                "reviewer_name": review.get("reviewer_name"),
+                "decided_at": review.get("at"),
+            }
+            for number, review in enumerate(run["approvals"], start=1)
+        ]
+        if run["status"] == AWAITING_APPROVAL:
+            waiting = {"id": run["plan_version"], "status": "pending"}
+            result.append({**waiting, "note": None, "reviewer_name": None, "decided_at": None})
+        # After a request for changes the old plan is gone, until the new one waits here.
+        if result and result[-1]["status"] != "changes_requested":
+            result[-1]["proposed_actions"] = run["proposed_actions"]
+        return result
+
+    def decide_approval(self, run_id: str, approval_id: int, decision: str, reviewer: User, note: str | None) -> dict:
+        if approval_id not in [approval["id"] for approval in self.approvals(run_id)]:
+            raise ApprovalNotFoundError(approval_id)
+        return self.decide(run_id, decision, reviewer, note, plan_version=approval_id)
 
     def _snapshot(self, run_id: str, reserved_by_me: bool = False) -> dict:
         run = self._load_run(run_id)

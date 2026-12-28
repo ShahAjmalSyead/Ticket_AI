@@ -5,6 +5,16 @@ class WorkflowRunNotFoundError(Exception):
         super().__init__(f"Workflow run {run_id} not found")
 
 
+class WorkflowNotFinishedError(Exception):
+    def __init__(self):
+        super().__init__("This workflow run has no report yet, because it is not finished")
+
+
+class ApprovalNotFoundError(Exception):
+    def __init__(self, approval_id: int):
+        super().__init__(f"Approval {approval_id} not found")
+
+
 class WorkflowNotAwaitingDecisionError(Exception):
     """Raised when someone decides on a run that is not waiting for approval."""
 
