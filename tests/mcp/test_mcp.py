@@ -12,17 +12,17 @@ import pytest
 import uvicorn
 from mcp.server.fastmcp.exceptions import ToolError
 
-from app.api.workflows import get_tool_client
+from app.api.agent_runs import get_tool_client
 from app.core.config import settings
 from app.main import app
 from app.repositories.note_repository import NoteRepository
-from app.workflows.mcp_client import TRANSIENT_CODES, MCPToolClient, ToolCallError
-from support_mcp.backend import BackendClient, BackendError
-from support_mcp.catalog import BY_NAME
-from support_mcp.__main__ import main as start_mcp_server
-from support_mcp.config import mcp_settings
-from support_mcp.server import BearerTokenAuth, build_app, build_mcp
-from support_mcp.tools import SupportTools, ToolFailure
+from app.mcp_client.client import TRANSIENT_CODES, MCPToolClient, ToolCallError
+from mcp_server.backend import BackendClient, BackendError
+from mcp_server.catalog import BY_NAME
+from mcp_server.__main__ import main as start_mcp_server
+from mcp_server.config import mcp_settings
+from mcp_server.server import BearerTokenAuth, build_app, build_mcp
+from mcp_server.tools import SupportTools, ToolFailure
 from tests.mcp_helpers import AppBackend
 
 TOKEN = "test-token-that-is-long-enough-1234"
@@ -88,7 +88,7 @@ def test_the_server_offers_exactly_the_catalog_tools_with_their_annotations(clie
 
 
 def test_every_tool_argument_is_documented(client):
-    guide = (Path(__file__).parent.parent / "docs" / "16-agent-workflow.md").read_text(encoding="utf-8")
+    guide = (Path(__file__).parents[2] / "docs" / "16-agent-workflow.md").read_text(encoding="utf-8")
     documented = set(re.findall(r"^\| `(\w+)` \| `(\w+)` \|", guide, re.MULTILINE))
 
     listed = asyncio.run(build_mcp(SupportTools(AppBackend(client))).list_tools())
@@ -97,7 +97,7 @@ def test_every_tool_argument_is_documented(client):
 
 
 def test_the_readme_lists_the_tools_and_the_settings_are_documented():
-    root = Path(__file__).parent.parent
+    root = Path(__file__).parents[2]
     listed = re.findall(r"^\| `(\w+)` \| (Read|Write) \| (No|\*\*Yes\*\*) \|", (root / "README.md").read_text(encoding="utf-8"), re.M)
     assert listed == [
         (t.name, "Read" if t.read_only else "Write", "**Yes**" if t.requires_approval else "No") for t in BY_NAME.values()

@@ -64,11 +64,11 @@ flowchart LR
     T --> DB[("PostgreSQL<br/>data and checkpoints")]
     W --> DB
     ANA --> AI["AI provider"]
-    CL -->|"shared token"| MCP["MCP tool server<br/>support_mcp, port 8765"]
+    CL -->|"shared token"| MCP["MCP tool server<br/>mcp_server, port 8765"]
     MCP -->|"service account"| API
 ```
 
-The agents share one typed state (`app/workflows/state.py`). The supervisor chooses the next agent (`app/workflows/routing.py`), and
+The agents share one typed state (`app/workflows/state.py`). The supervisor chooses the next agent (`app/agents/supervisor.py`), and
 progress is saved after every step, so a paused run survives a restart. The MCP server has no database access: it calls the API like any
 other user, and refuses a change that nobody approved. More in [Agent workflow and MCP](docs/16-agent-workflow.md) and
 [System architecture](docs/02-system-architecture.md).
@@ -119,7 +119,7 @@ Run every command in the project folder, with `.venv` activated.
 | Backend | `python -m uvicorn app.main:app --reload` | http://127.0.0.1:8000 |
 | Frontend | Nothing extra: the backend serves the pages, and there is no build step | The same |
 | Agent workflow | Part of the backend. Start a run on the **Agent workflow** page, or as in the [API example](#api-example) | The same |
-| MCP server | `python -m support_mcp`, see [below](#start-the-mcp-tool-server) | http://127.0.0.1:8765/mcp |
+| MCP server | `python -m mcp_server`, see [below](#start-the-mcp-tool-server) | http://127.0.0.1:8765/mcp |
 | Tests | `pytest` | - |
 
 ## Environment settings
@@ -154,10 +154,10 @@ The workflow needs it to make approved changes. Everything else works without it
 3. Restart the application, so that it reads the token. Then start the tool server in another window:
 
    ```powershell
-   python -m support_mcp
+   python -m mcp_server
    ```
 
-The **MCP client** is part of the application (`app/workflows/mcp_client.py`), so there is nothing else to start. To check the
+The **MCP client** is part of the application (`app/mcp_client/client.py`), so there is nothing else to start. To check the
 connection, call `GET /api/mcp/health` as in the example below. Stop the server with `Ctrl+C`.
 
 ## Tool catalogue

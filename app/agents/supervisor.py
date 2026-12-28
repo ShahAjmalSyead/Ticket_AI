@@ -1,5 +1,6 @@
 """The supervisor's rules: which agent runs next, or when to stop. Plain functions, so they are easy to test."""
 
+from app.agents.events import log_event
 from app.workflows.state import AgentAnalysis, WorkflowState
 
 # How many searches a run may make. After the last one, a ticket without a good answer goes to a person.
@@ -61,3 +62,9 @@ def _go(step: str) -> dict:
 
 def _stop(status: str, reason: str) -> dict:
     return {"next_step": "stop", "status": status, "stop_reason": reason}
+
+
+def supervisor_node(state: WorkflowState) -> dict:
+    decision = supervise(state)
+    detail = decision.get("stop_reason") or f"next: {decision['next_step']}"
+    return {**decision, "events": [log_event("supervisor", "decided", detail)]}

@@ -2,14 +2,11 @@
 
 from langgraph.graph import END, START, StateGraph
 
+from app.agents.analysis import make_analysis_agent
+from app.agents.execution import execution_node, make_apply_agent
+from app.agents.research import make_research_agent
+from app.agents.supervisor import supervisor_node
 from app.integrations.base import AIProvider
-from app.workflows.agents import (
-    execution_node,
-    make_analysis_agent,
-    make_apply_agent,
-    make_research_agent,
-    supervisor_node,
-)
 from app.workflows.state import WorkflowState
 
 

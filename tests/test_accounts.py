@@ -9,8 +9,8 @@ from app.main import app
 from app.models.user import Role, User
 from scripts import create_staff
 from tests.conftest import TestingSession, test_engine
-from tests.test_access import PASSWORD, open_ticket
-from tests.test_roles import assign, team, ticket_ids  # noqa: F401  (team is a fixture)
+from tests.permissions.test_access import PASSWORD, open_ticket
+from tests.permissions.test_roles import assign, team, ticket_ids  # noqa: F401  (team is a fixture)
 
 NEW_PASSWORD = "another-good-password"
 

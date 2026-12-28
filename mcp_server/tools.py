@@ -9,7 +9,7 @@ from typing import Annotated, Any, Callable, Literal, TypeVar
 
 from pydantic import Field
 
-from support_mcp.backend import BackendClient, BackendError
+from mcp_server.backend import BackendClient, BackendError
 
 TicketStatus = Literal["Open", "In Progress", "Under Review", "Needs Information", "Resolved", "Closed"]
 RunId = Annotated[str, Field(min_length=32, max_length=32, description="The workflow run ID")]

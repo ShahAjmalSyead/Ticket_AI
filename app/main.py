@@ -10,6 +10,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.admin import router as admin_router
 from app.api.agent import router as agent_router
+from app.api.agent_runs import router as agent_runs_router
+from app.api.approvals import router as approvals_router
 from app.api.auth import router as auth_router
 from app.api.chat import router as chat_router
 from app.api.evaluations import router as evaluations_router
@@ -22,7 +24,6 @@ from app.api.tickets import router as tickets_router
 from app.api.mcp import router as mcp_router
 from app.api.messages import router as messages_router
 from app.api.notes import router as notes_router
-from app.api.workflows import router as workflows_router
 from app.core.database import engine
 from app.core.exceptions import RateLimitExceededError
 from app.core.migrations import init_database
@@ -94,7 +95,8 @@ app.include_router(admin_router)
 app.include_router(agent_router)
 app.include_router(tickets_router)
 app.include_router(messages_router)
-app.include_router(workflows_router)
+app.include_router(agent_runs_router)
+app.include_router(approvals_router)
 app.include_router(mcp_router)
 app.include_router(chat_router)
 app.include_router(notes_router)

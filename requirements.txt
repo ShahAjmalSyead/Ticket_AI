@@ -15,5 +15,5 @@ redis
 fakeredis
 langgraph>=1.3,<2
 langgraph-checkpoint-postgres>=3.3,<4
-# Version 1 of the MCP SDK. Version 2 changed the server and transport names used in support_mcp/.
+# Version 1 of the MCP SDK. Version 2 changed the server and transport names used in mcp_server/.
 mcp>=1.27,<2

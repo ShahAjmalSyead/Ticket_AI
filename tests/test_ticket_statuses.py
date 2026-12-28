@@ -19,7 +19,7 @@ def test_staff_can_set_the_new_statuses(client, sample_ticket, status):
 
 
 def test_customers_see_the_new_statuses_on_their_ticket(open_client, sample_ticket):
-    from tests.test_access import customer, make_user, sign_in
+    from tests.permissions.test_access import customer, make_user, sign_in
     from app.models.user import Role
 
     headers = customer(open_client, "ali@example.com")

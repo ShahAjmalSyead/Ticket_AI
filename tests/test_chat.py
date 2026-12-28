@@ -6,7 +6,7 @@ import pytest
 
 from app.api.dependencies import get_rate_limiter
 from app.api.tickets import get_ai_provider
-from app.api.workflows import get_tool_client
+from app.api.agent_runs import get_tool_client
 from app.core.exceptions import AIProviderError
 from app.integrations.base import AIProvider, ProviderTurn, ToolCall
 from app.main import app
@@ -18,9 +18,9 @@ from app.services.llm_service import MAX_TOOL_ROUNDS
 from app.services.rate_limit import SlidingWindowRateLimiter
 from tests.conftest import TestingSession
 from tests.mcp_helpers import InProcessTools
-from tests.test_access import open_ticket
-from tests.test_roles import assign, team  # noqa: F401
-from tests.test_workflow import PromptAwareProvider, load_payment_guide
+from tests.permissions.test_access import open_ticket
+from tests.permissions.test_roles import assign, team  # noqa: F401
+from tests.workflows.test_workflow import PromptAwareProvider, load_payment_guide
 
 
 class ChatAI(AIProvider):

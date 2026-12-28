@@ -6,8 +6,8 @@ import json
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
-from support_mcp.catalog import CATALOG
-from support_mcp.tools import SupportTools
+from mcp_server.catalog import CATALOG
+from mcp_server.tools import SupportTools
 
 SERVER_NAME = "support-tools"
 MCP_PATH = "/mcp"

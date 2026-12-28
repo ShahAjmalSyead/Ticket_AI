@@ -1,4 +1,4 @@
-"""Starts the MCP server:  python -m support_mcp
+"""Starts the MCP server:  python -m mcp_server
 
 Needs MCP_SERVICE_EMAIL, MCP_SERVICE_PASSWORD and MCP_SERVER_TOKEN (see .env.example).
 """
@@ -7,10 +7,10 @@ import sys
 
 import uvicorn
 
-from support_mcp.backend import BackendClient
-from support_mcp.config import mcp_settings
-from support_mcp.server import build_app
-from support_mcp.tools import SupportTools
+from mcp_server.backend import BackendClient
+from mcp_server.config import mcp_settings
+from mcp_server.server import build_app
+from mcp_server.tools import SupportTools
 
 
 def main() -> int:

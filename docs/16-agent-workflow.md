@@ -7,7 +7,7 @@ and how to start, stop and connect the parts.
 
 - **The app** (FastAPI) receives requests, runs the agent workflow, and stores tickets.
 - **The workflow** (LangGraph) runs four agents, one after another. It pauses before any change.
-- **The MCP tool server** (`support_mcp/`, a separate process) is the only way the workflow changes a ticket.
+- **The MCP tool server** (`mcp_server/`, a separate process) is the only way the workflow changes a ticket.
   It exposes a fixed list of tools and checks every write against the approval.
 - **The backend rules still apply.** The MCP server signs in with its own service account, so the same
   permission checks that protect the website protect the tools.
@@ -42,7 +42,7 @@ flowchart TD
 | Execution | Analysis | Proposed actions only | No |
 | Apply | Approved proposals | Calls MCP tools | Yes, only after approval |
 
-Rules the supervisor enforces (`app/workflows/routing.py`):
+Rules the supervisor enforces (`app/agents/supervisor.py`):
 - A run makes at most two searches (`MAX_RESEARCH_ROUNDS = 2`). The second one happens when nothing was found, or
   when the analysis agent is not sure and asks for other search words (`search_again_for`).
 - Confidence below 0.6, or the AI asking for a person, means escalation.
@@ -138,7 +138,7 @@ never prompts, keys or customer details. Customers cannot reach any workflow end
 
 ## 5. The MCP tools
 
-Every tool is listed in `support_mcp/catalog.py`. The server registers exactly these tools and no others.
+Every tool is listed in `mcp_server/catalog.py`. The server registers exactly these tools and no others.
 
 | Tool | Read or write | Needs approval | Retry safe | Purpose |
 |---|---|---|---|---|
@@ -204,7 +204,7 @@ refused before any call is made to the backend.
 
 Only the apply step makes changes. Research and analysis never change tickets.
 
-A write is sent again only if `support_mcp/catalog.py` marks its tool as `retryable`. Set it to `False` for a new
+A write is sent again only if `mcp_server/catalog.py` marks its tool as `retryable`. Set it to `False` for a new
 tool that is not harmless to repeat; the workflow then sends it once.
 
 `busy_until` is four minutes after the latest step. A run can be continued once that time has passed, so
@@ -230,7 +230,7 @@ Settings go in `.env` (see `.env.example`). The app and the server must use the 
    ```
    Put its email and password in `MCP_SERVICE_EMAIL` and `MCP_SERVICE_PASSWORD`.
 2. Start the app: `uvicorn app.main:app --port 8000` (or `--reload` while developing).
-3. Start the tool server in a second terminal: `python -m support_mcp`.
+3. Start the tool server in a second terminal: `python -m mcp_server`.
    It listens on `http://127.0.0.1:8765/mcp` and refuses requests without the token.
 4. Stop the tool server with `Ctrl+C` in its terminal. The workflow then reports a transient failure
    for any approved change until the server is started again.
@@ -244,9 +244,9 @@ To check the connection, sign in as staff and call `GET /api/mcp/health`, see
 python -m pytest -q
 ```
 
-- `tests/test_mcp.py`: the tool list and annotations, read and write checks, the token check, and a
+- `tests/mcp/test_mcp.py`: the tool list and annotations, read and write checks, the token check, and a
   real HTTP call through the MCP SDK.
-- `tests/test_workflow.py`: the apply step, refusals, retries and restart safety. The tools run in-process
+- `tests/workflows/test_workflow.py`: the apply step, refusals, retries and restart safety. The tools run in-process
   against the test database (`tests/mcp_helpers.py`).
 
 How well the agents behave is checked by `python -m evaluation.agents`. See [Testing](12-testing.md#evaluating-the-agent-workflow).

@@ -28,7 +28,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.api.dependencies import get_rate_limiter
 from app.api.tickets import get_ai_provider
-from app.api.workflows import get_workflow_service
+from app.api.agent_runs import get_workflow_service
 from app.core.database import Base, SessionLocal, get_db
 from app.core.exceptions import AIProviderError
 from app.integrations.base import AIProvider, ProviderTurn
@@ -46,8 +46,8 @@ from app.services.retrieval import HybridRetriever
 from app.services.sample_knowledge import KNOWLEDGE_BASE_DIR, SAMPLE_DOCUMENTS
 from app.services.workflow_service import WorkflowService
 from app.workflows.graph import build_graph
-from app.workflows.mcp_client import ToolCallError
-from support_mcp.tools import SupportTools, ToolFailure
+from app.mcp_client.client import ToolCallError
+from mcp_server.tools import SupportTools, ToolFailure
 from tests.mcp_helpers import AppBackend, InProcessTools
 
 TASKS_FILE = Path(__file__).parent / "datasets" / "agent_tasks.json"

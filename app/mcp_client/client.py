@@ -16,7 +16,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import CallToolResult
 
-from support_mcp.catalog import BY_NAME
+from mcp_server.catalog import BY_NAME
 
 # Problems between the tool server and the support system that may pass by themselves.
 TRANSIENT_CODES = {"backend_502", "backend_503", "backend_504"}

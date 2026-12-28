@@ -28,8 +28,8 @@ from app.models.user import User
 from app.models.workflow import WorkflowRun
 from app.repositories.ticket_repository import TicketRepository
 from app.repositories.workflow_repository import WorkflowRunRepository
-from app.workflows.agents import log_event
-from app.workflows.routing import MAX_PLAN_CHANGES
+from app.agents.events import log_event
+from app.agents.supervisor import MAX_PLAN_CHANGES
 
 logger = logging.getLogger(__name__)
 

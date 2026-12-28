@@ -1,12 +1,12 @@
 """Test stand-ins for the MCP path. The tool functions run for real; only the network hop is skipped."""
 
-from support_mcp.backend import BackendError
-from support_mcp.tools import SupportTools, ToolFailure
-from app.workflows.mcp_client import ToolCallError
+from mcp_server.backend import BackendError
+from mcp_server.tools import SupportTools, ToolFailure
+from app.mcp_client.client import ToolCallError
 
 
 class AppBackend:
-    """Same interface as support_mcp.backend.BackendClient, but calls the FastAPI app through the test client."""
+    """Same interface as mcp_server.backend.BackendClient, but calls the FastAPI app through the test client."""
 
     def __init__(self, client):
         self.client = client

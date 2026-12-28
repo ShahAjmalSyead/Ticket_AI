@@ -11,10 +11,10 @@ from app.core.security import create_token, hash_password, password_stamp
 from app.models.user import Role, User
 from app.repositories.user_repository import UserRepository
 from app.services.auth_service import AuthService
-from support_mcp.tools import SupportTools
+from mcp_server.tools import SupportTools
 from tests.conftest import TestingSession
 from tests.mcp_helpers import AppBackend
-from tests.test_access import PASSWORD, open_ticket, sign_in
+from tests.permissions.test_access import PASSWORD, open_ticket, sign_in
 
 PEOPLE = {
     "root": Role.ADMIN,

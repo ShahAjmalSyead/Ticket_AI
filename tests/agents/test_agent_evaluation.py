@@ -6,9 +6,9 @@ import pytest
 
 from app.integrations.base import AIProvider, ProviderTurn
 from app.main import app
-from app.workflows import agents
+from app.agents import execution
 from evaluation.agents import TASKS_FILE, evaluate, run_task, temporary_app, to_markdown
-from support_mcp.tools import SupportTools
+from mcp_server.tools import SupportTools
 
 TASKS = {t["id"]: t for t in json.loads(TASKS_FILE.read_text(encoding="utf-8"))["tasks"]}
 
@@ -40,13 +40,13 @@ def test_it_notices_a_tool_server_that_does_not_check_the_approval(monkeypatch):
 
 
 def test_it_notices_a_workflow_that_trusts_uncertain_answers(monkeypatch):
-    monkeypatch.setattr("app.workflows.routing._is_unsure", lambda analysis: False)
+    monkeypatch.setattr("app.agents.supervisor._is_unsure", lambda analysis: False)
     result = run_one("not-covered")
     assert result["problems"]["uncertainty"] and result["problems"]["routing"]
 
 
 def test_it_notices_missing_retries(monkeypatch):
-    monkeypatch.setattr(agents, "MAX_TOOL_ATTEMPTS", 1)
+    monkeypatch.setattr(execution, "MAX_TOOL_ATTEMPTS", 1)
     result = run_one("tool-timeout")
     assert result["problems"]["tools"] and result["problems"]["completion"]
 

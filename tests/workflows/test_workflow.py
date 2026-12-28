@@ -18,7 +18,7 @@ from langgraph.types import Command
 from pydantic import ValidationError
 
 from app.api.tickets import get_ai_provider
-from app.api.workflows import get_tool_client
+from app.api.agent_runs import get_tool_client
 from app.core.exceptions import AIProviderError
 from app.core.redaction import redact
 from app.integrations.base import AIProvider, ProviderTurn
@@ -27,18 +27,20 @@ from app.main import app
 from app.models.user import Role
 from app.models.workflow import WorkflowRun
 from app.services.resolved_tickets import ResolvedTicketSearch
-from app.workflows.agents import make_analysis_agent, make_apply_agent, make_research_agent
+from app.agents.analysis import make_analysis_agent
+from app.agents.execution import make_apply_agent
+from app.agents.research import make_research_agent
 from app.workflows.graph import build_graph
-from app.workflows.mcp_client import ToolCallError
-from app.workflows.routing import MAX_PLAN_CHANGES, MAX_RESEARCH_ROUNDS, MIN_CONFIDENCE, supervise
+from app.mcp_client.client import ToolCallError
+from app.agents.supervisor import MAX_PLAN_CHANGES, MAX_RESEARCH_ROUNDS, MIN_CONFIDENCE, supervise
 from app.workflows.state import AgentAnalysis, Evidence, ProposedAction
-from support_mcp.catalog import BY_NAME
+from mcp_server.catalog import BY_NAME
 from tests.conftest import TestingSession
 from tests.mcp_helpers import InProcessTools
-from tests.test_access import make_user, sign_in, customer
-from tests.test_roles import assign, service, team  # noqa: F401
+from tests.permissions.test_access import make_user, sign_in, customer
+from tests.permissions.test_roles import assign, service, team  # noqa: F401
 
-SAMPLES = Path(__file__).resolve().parent.parent / "knowledge_base"
+SAMPLES = Path(__file__).resolve().parents[2] / "knowledge_base"
 
 
 class PromptAwareProvider(AIProvider):

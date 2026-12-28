@@ -3,10 +3,10 @@
 from fastapi import APIRouter, Depends
 
 from app.api.access import require_staff
-from app.api.workflows import get_tool_client
+from app.api.agent_runs import get_tool_client
 from app.schemas.workflow import MCPHealth, MCPTool
-from app.workflows.mcp_client import MCPToolClient
-from support_mcp.catalog import CATALOG
+from app.mcp_client.client import MCPToolClient
+from mcp_server.catalog import CATALOG
 
 router = APIRouter(prefix="/api/mcp", tags=["mcp tools"], dependencies=[Depends(require_staff)])
 

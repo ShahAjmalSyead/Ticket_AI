@@ -7,12 +7,16 @@ Previous: [Installation and setup](04-installation-and-setup.md) | [Documentatio
 ├── app/                    the backend
 │   ├── main.py             starts the application
 │   ├── api/                API routes
+│   ├── agents/             the four agents: supervisor, research, analysis, execution
+│   ├── workflows/          connects the agents: graph, shared state, checkpoints
+│   ├── mcp_client/         calls the MCP tool server
 │   ├── schemas/            request and response shapes
 │   ├── services/           business rules and AI logic
 │   ├── repositories/       database reads and writes
 │   ├── models/             database tables
 │   ├── integrations/       AI provider clients
 │   └── core/               settings, database, encryption, errors
+├── mcp_server/             the MCP tool server, a separate program
 ├── frontend/               the web pages
 │   ├── *.html              one file per page
 │   ├── css/app.css         shared styles
@@ -21,12 +25,33 @@ Previous: [Installation and setup](04-installation-and-setup.md) | [Documentatio
 ├── evaluation/             test questions, reports and commands
 ├── scripts/                command-line and CI scripts
 ├── tests/                  automated tests
+│   └── agents/, workflows/, mcp/, permissions/
 ├── docs/                   this documentation
 ├── .github/workflows/      continuous integration
 ├── .env.example            template for the settings file
 ├── requirements.txt        Python packages
 └── pytest.ini              test settings
 ```
+
+## Where the agent parts are
+
+The agents and the MCP parts are kept apart from the ticket rules. The ticket services never import an agent, and an
+agent never writes to the database: it changes a ticket only through the MCP tool server.
+
+The project brief suggests a structure and asks to adapt the existing one. This table shows where each part is:
+
+| Suggested | Here | Note |
+|---|---|---|
+| `app/api/agent_runs.py`, `approvals.py` | The same | |
+| `app/api/customer/`, `support/` | One file per subject in `app/api/` | Customers and staff share many routes, such as tickets and messages. `access.py` checks the role in one place |
+| `app/agents/` | The same | |
+| `app/workflows/` | The same | |
+| `app/mcp_client/client.py` | The same | |
+| `app/mcp_client/tool_registry.py` | `mcp_server/catalog.py` | One list for the server and the client, so they cannot disagree |
+| `mcp_server/server.py` | The same | |
+| `mcp_server/tools/`, `schemas/` | `mcp_server/tools.py`, `catalog.py` | Six small tools fit in one file. The argument types are part of each tool |
+| `frontend/customer/`, `support/` | Pages in `frontend/` | Moving them would break saved links. The backend protects the data, not the folder |
+| `tests/agents/`, `workflows/`, `mcp/`, `permissions/` | The same | Tests of the older features stay directly in `tests/` |
 
 ## `app/main.py`
 
@@ -37,6 +62,13 @@ Creates the FastAPI application. It runs the table setup at startup, turns unexp
 | File | Purpose | Uses |
 |---|---|---|
 | `tickets.py` | Tickets, escalation, analysis, grounded replies. Chooses the AI provider for each request | Ticket, analysis, assist and review services |
+| `access.py` | The role checks that every protected route uses | User repository |
+| `auth.py`, `admin.py`, `agent.py` | Sign-in, staff accounts, and the numbers for each dashboard | Auth, account and dashboard services |
+| `messages.py`, `notes.py` | Customer messages, and internal notes for staff | Ticket and note services |
+| `chat.py` | The support chatbot | Chat service |
+| `agent_runs.py` | Start, read and continue an agent run | Workflow service |
+| `approvals.py` | Decide on the plan of a run | Workflow service |
+| `mcp.py` | The tool list and the health of the MCP server | `mcp_client/client.py` |
 | `replies.py` | List, approve and reject drafts | Reply review service |
 | `knowledge.py` | Upload, list, delete and search documents | Knowledge service, retriever |
 | `llm_config.py` | AI providers and saved models | LLM config service |
@@ -44,6 +76,30 @@ Creates the FastAPI application. It runs the table setup at startup, turns unexp
 | `observability.py` | Traces, metrics and prompt versions | Trace repository, metrics service |
 | `evaluations.py` | Run and list evaluations | Evaluation service |
 | `dependencies.py` | Shared cache, embedder and rate limiter | `cache.py`, `embeddings.py`, `rate_limit.py` |
+
+## `app/agents/`, `app/workflows/` and `app/mcp_client/`: the agent workflow
+
+| File | Purpose |
+|---|---|
+| `agents/supervisor.py` | The rules that choose the next agent, or stop the run |
+| `agents/research.py` | Searches the documents and earlier resolved tickets |
+| `agents/analysis.py`, `prompts.py` | Asks the AI for an answer based on the evidence, and the prompts for it |
+| `agents/execution.py` | Proposes the changes, waits for a person, then makes the approved changes |
+| `agents/events.py` | The log lines the agents write |
+| `workflows/graph.py`, `state.py` | Connects the agents, and the state they share |
+| `workflows/checkpoints.py` | Saves the progress, so a run can continue after a restart |
+| `mcp_client/client.py` | Calls the MCP server, with a time limit and clear errors |
+
+`services/workflow_service.py` starts and resumes runs and saves their result. See [Agent workflow](16-agent-workflow.md).
+
+## `mcp_server/`: the tool server
+
+| File | Purpose |
+|---|---|
+| `catalog.py` | The list of tools: read or write, approval needed, safe to repeat |
+| `tools.py` | What each tool does, and its arguments |
+| `server.py` | Offers the tools over MCP and checks the token |
+| `backend.py`, `config.py` | Signs in to the backend API, and the server's settings |
 
 ## `app/schemas/`: data shapes
 

@@ -15,7 +15,7 @@ flowchart LR
         Services["Services<br/>app/services"]
         Repos["Repositories<br/>app/repositories"]
         Clients["AI provider clients<br/>app/integrations"]
-        Flow["Agent workflow and MCP client<br/>app/workflows"]
+        Flow["Agent workflow and MCP client<br/>app/agents, app/workflows, app/mcp_client"]
     end
     DB[("PostgreSQL")]
     Redis[("Redis<br/>optional")]
@@ -27,7 +27,7 @@ flowchart LR
     Services --> Repos --> DB
     Services --> Clients -->|"HTTPS"| AI
     Services --> Flow --> Clients
-    Flow -->|"approved changes"| MCP["MCP tool server<br/>support_mcp"]
+    Flow -->|"approved changes"| MCP["MCP tool server<br/>mcp_server"]
     MCP -->|"JSON over HTTP"| API
     Services -.->|"search cache,<br/>rate limits"| Redis
 ```
@@ -43,7 +43,9 @@ The backend has layers. Each layer only uses the ones below it.
 | Services | `app/services` | Business rules, AI prompts, search, checks, evaluation |
 | Repositories | `app/repositories` | All database reads and writes |
 | Models | `app/models` | Database tables |
-| Workflows | `app/workflows` | The agents, their shared state, the routing rules, checkpoints and the MCP client |
+| Agents | `app/agents` | The supervisor's rules, the research, analysis and execution agents, and their prompts |
+| Workflows | `app/workflows` | The graph that connects the agents, their shared state and the checkpoints |
+| MCP client | `app/mcp_client` | Calls the MCP tool server |
 | Integrations | `app/integrations` | Talk to AI providers, with retries and a backup |
 | Core | `app/core` | Settings, database connection, table upgrades, encryption, error types |
 
