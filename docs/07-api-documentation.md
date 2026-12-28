@@ -128,7 +128,7 @@ Who may use what is listed in [Security](11-security.md#authentication-and-autho
 | `GET /api/admin/users` | Admin | All accounts. `?role=` filters. `can_manage` tells whether you may change the account |
 | `PATCH /api/admin/users/{id}` | Admin | Change `full_name`, `email`, `password`, `role` or `is_active`. `409` for your own role or access, or an email in use |
 | `DELETE /api/admin/users/{id}` | Admin | Delete an account. Its tickets and messages stay. `409` for your own account |
-| `GET /api/admin/dashboard` | Admin | Statistics, workload of each agent, latest activity |
+| `GET /api/admin/dashboard` | Admin | Ticket statistics, agent workflow statistics (`workflows`), workload of each agent, latest activity |
 | `PUT /api/admin/tickets/{id}/assignment` | Admin | `{"agent_id": 3}` assigns, `{"agent_id": null}` takes back |
 | `GET /api/agent/dashboard` | Agent | Your own workload and performance |
 | `POST /api/agent/tickets/{id}/accept` | Agent | Accept a ticket assigned to you. Open becomes In Progress |
@@ -442,8 +442,36 @@ For staff who may open the ticket. How it works is in [Agent workflow](16-agent-
 | `POST /api/workflows/tickets/{ticket_id}` | Start a run and wait until it pauses or ends |
 | `POST /api/workflows/tickets/{ticket_id}/stream` | The same as server-sent events: `log` for each step, then `done` or `error` |
 | `GET /api/workflows/{run_id}` | Status, sources, analysis, plan, approvals, log, and the `report` once it is finished |
+| `GET /api/workflows/{run_id}/report` | Only the final report. `409` while the run is not finished |
+| `GET /api/workflows/{run_id}/events` | Only the log: each step with agent, event and time. No prompts or ticket text |
+| `GET /api/workflows/{run_id}/approvals` | Every plan of the run: `pending`, `approved`, `rejected` or `changes_requested`, who decided and when. The `id` is the plan version. `proposed_actions` is only kept for the newest plan |
+| `POST /api/workflows/{run_id}/approvals/{approval_id}` | Decide on that plan: `decision` and `note` as below. `404` if there is no such plan, `409` if it is already decided |
 | `POST /api/workflows/{run_id}/decision` | `decision` is `approve`, `reject` or `request_changes` (needs a `note`). `plan_version` is the version you read; `409` if there is a newer one |
 | `POST /api/workflows/{run_id}/continue` | Continue a run that has `can_continue: true`. `409` if it cannot be continued, or if another request is working on it |
+
+### MCP tool server
+
+For support agents and administrators.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/mcp/tools` | Each tool with `purpose`, `role`, `read_only`, `requires_approval` and `retryable`. It cannot call them |
+| `GET /api/mcp/health` | Connects to the server and lets it read from the support system. Always `200`; `status` is `ok` or `problem` |
+
+`error` in the health answer is a code: `not_configured` (no token in `.env`), `unavailable` (server not running, or
+wrong token), `timeout`, or for example `backend_401` (the server's own account cannot sign in).
+
+### Names in the project specification
+
+The specification suggests names and allows the existing ones. This is how they match:
+
+| Suggested | In this project |
+|---|---|
+| `POST /api/agent-runs` | `POST /api/workflows/tickets/{ticket_id}` |
+| `GET /api/agent-runs/{run_id}` and `/report`, `/events`, `/approvals` | `GET /api/workflows/{run_id}` and the same endings |
+| `POST /api/agent-runs/{run_id}/approvals/{approval_id}` | `POST /api/workflows/{run_id}/approvals/{approval_id}` |
+| `GET /api/mcp/tools`, `GET /api/mcp/health` | The same |
+| `POST` and `GET /api/customer/tickets`, `GET /api/customer/tickets/{id}` | `POST` and `GET /api/tickets`, `GET /api/tickets/{id}`. For a customer they only ever use that customer's own tickets |
 | `GET /api/tickets/{ticket_id}/history` | All runs and internal notes of a ticket |
 
 ## Knowledge base
@@ -844,6 +872,38 @@ Calculates what future requests would cost. It sends nothing to an AI.
 
 **Errors:** `422`.
 
+## Support chatbot
+
+### POST /api/chat
+
+Asks the assistant. Every signed-in person can use it, and it only sees what that person may open.
+
+| Field | Type | Required | Rule |
+|---|---|---|---|
+| `message` | string | Yes | 1 to 2000 characters |
+| `history` | list | No | Up to 20 earlier messages: `{"role": "user" or "assistant", "text": "..."}` |
+
+**Response `200`:**
+
+```json
+{
+  "reply": "I prepared a ticket for you. Please check it and confirm.",
+  "sources": [],
+  "proposal": {
+    "action": "create_ticket",
+    "ticket_id": null,
+    "subject": "Card payment declined",
+    "text": "My card payment was declined at checkout.",
+    "status": null
+  }
+}
+```
+
+`proposal` is `null`, or a change that is **not made yet**. `action` is `create_ticket`, `send_message`, `set_status` or
+`add_note`. To make it, call the normal endpoint with the same sign-in.
+
+**Errors:** `401`, `403` for the tool server's account, `422`, `429` too many requests, `502` the AI is not available.
+
 ## Traces, metrics and prompts
 
 ### GET /api/llm/traces
@@ -853,7 +913,7 @@ Lists recorded AI requests, newest first.
 | Query parameter | Type | Default | Description |
 |---|---|---|---|
 | `ticket_id` | integer | - | Only this ticket |
-| `operation` | string | - | `analyze`, `assist`, `evaluation` or `connection_test` |
+| `operation` | string | - | `analyze`, `assist`, `chat`, `workflow`, `evaluation` or `connection_test` |
 | `status` | string | - | `ok`, `answered`, `needs_review`, `insufficient_evidence`, `invalid_output` or `error` |
 | `prompt_version` | string | - | For example `grounded_support@v1` |
 | `limit` | integer | 50 | 1 to 200 |

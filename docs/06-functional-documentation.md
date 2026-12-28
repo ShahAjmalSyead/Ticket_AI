@@ -17,6 +17,8 @@ This document explains what each feature does and how it works inside. For steps
 | [6.9 Traces and usage metrics](#69-traces-and-usage-metrics) | Request traces, Usage metrics |
 | [6.10 Reliability](#610-reliability) | None: works in the background |
 | [6.11 Cost tracking](#611-cost-tracking) | Usage metrics, Request traces, AI providers |
+| [6.12 Support chatbot](#612-support-chatbot) | Support chat |
+| [6.13 Admin dashboard](#613-admin-dashboard) | Overview |
 
 ## 6.1 Ticket management
 
@@ -252,7 +254,7 @@ The page shows only the overall average of all runs and refreshes itself every 1
 
 | | |
 |---|---|
-| **What it does** | Records every analysis, grounded reply and evaluation question |
+| **What it does** | Records every analysis, grounded reply, chat answer, workflow AI call and evaluation question |
 | **Why** | Finds the cause of errors, slow answers and high cost |
 | **Input** | Automatic |
 | **Output** | One trace per request, and totals |
@@ -340,3 +342,40 @@ Total cost  = input cost + output cost
 - A call that failed has no cost, because the provider's error does not report tokens. The bill can still include it.
 - Requests from before this feature have no split into input and output cost.
 - A model saved with its own base URL uses the price of its provider.
+
+## 6.12 Support chatbot
+
+| | |
+|---|---|
+| **What it does** | Answers questions about tickets and help documents, and prepares changes |
+| **Who** | Every signed-in person. What it can see depends on the role |
+| **Code** | `chat_service.py`, `app/api/chat.py`, `prompts.py` |
+| **API** | [POST /api/chat](07-api-documentation.md#support-chatbot) |
+
+| | Customer | Support agent | Administrator |
+|---|---|---|---|
+| Tickets it can read | Their own | Assigned to them | All |
+| Internal notes, priority, workflow runs | No | Yes | Yes |
+| Documents it can search | FAQ and Product Doc | All | All |
+| Changes it can prepare | New ticket, message to support | Status, internal note | Status, internal note |
+
+- **It cannot change anything.** It prepares one change, the page shows it, and the person presses the button or
+  **Cancel**. The page then calls the normal endpoint, which checks the permissions again.
+- **The tools decide what it can see, not the prompt.** Each tool uses the permissions of the person who is chatting.
+  So a trick question cannot open somebody else's ticket.
+- **Limits:** 3 rounds of tools for each answer, 2000 characters for each message, the last 20 messages, and the
+  same rate limit as the other AI features.
+- **Privacy:** email addresses, long numbers and passwords are removed before text goes to the AI. The conversation
+  is not stored on the server. The trace holds numbers and tool names only.
+- **An FAQ or Product Doc can be quoted to customers.** Upload internal documents as another type.
+
+## 6.13 Admin dashboard
+
+| Part | Numbers | Source |
+|---|---|---|
+| Tickets | Totals, status, priority, category, new per day, work of each agent | `tickets` table |
+| AI agent workflow | Runs by status, decisions, time to finish, tool calls and how many worked | `workflow_runs` table |
+| AI usage | Requests, failures, speed, tokens and cost of all AI features | `llm_traces` table |
+
+Runs that finished before these numbers were added count in the totals. Their decisions and tool calls are added when somebody
+opens the run on the **Agent workflow** page.

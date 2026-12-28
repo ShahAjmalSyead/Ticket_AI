@@ -1,6 +1,6 @@
 # 15. Future Improvements
 
-Previous: [Troubleshooting](14-troubleshooting.md) | [Documentation home](README.md)
+Previous: [Troubleshooting](14-troubleshooting.md) | [Documentation home](README.md) | Next: [Agent workflow and MCP](16-agent-workflow.md)
 
 > **Nothing in the "Suggestions" section exists today.** These are ideas based on the current code, not promises or plans.
 

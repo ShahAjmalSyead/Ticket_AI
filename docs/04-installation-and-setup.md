@@ -135,6 +135,8 @@ Done. 6 document(s) loaded, 0 chunk(s) embedded.
 3. Open **AI providers**, add a model and press **Test**.
 4. Open **Grounded replies**, choose the ticket and press **Draft grounded reply**.
 
+For the **Agent workflow** page, also set up and start the [MCP tool server](16-agent-workflow.md#7-starting-stopping-and-connecting).
+
 To run the automated tests, use `pytest`. They need no database and no API key. See [Testing](12-testing.md).
 
 If something fails, see [Troubleshooting](14-troubleshooting.md).

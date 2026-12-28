@@ -4,17 +4,18 @@ Previous: [Project overview](01-project-overview.md) | [Documentation home](READ
 
 ## Overall architecture
 
-The application is one Python program. The same server answers the API and serves the web pages, so there is no separate frontend server.
+The application is one Python program. The same server answers the API and serves the web pages, so there is no separate frontend server. Only the [MCP tool server](16-agent-workflow.md), which makes the changes of the agent workflow, runs as a second program.
 
 ```mermaid
 flowchart LR
-    Agent["Support agent<br/>(web browser)"]
+    Agent["Customer, support agent<br/>or admin (web browser)"]
     subgraph Server["FastAPI server"]
         Pages["Web pages<br/>frontend/"]
         API["API routes<br/>app/api"]
         Services["Services<br/>app/services"]
         Repos["Repositories<br/>app/repositories"]
         Clients["AI provider clients<br/>app/integrations"]
+        Flow["Agent workflow and MCP client<br/>app/workflows"]
     end
     DB[("PostgreSQL")]
     Redis[("Redis<br/>optional")]
@@ -25,6 +26,9 @@ flowchart LR
     API --> Services
     Services --> Repos --> DB
     Services --> Clients -->|"HTTPS"| AI
+    Services --> Flow --> Clients
+    Flow -->|"approved changes"| MCP["MCP tool server<br/>support_mcp"]
+    MCP -->|"JSON over HTTP"| API
     Services -.->|"search cache,<br/>rate limits"| Redis
 ```
 
@@ -39,6 +43,7 @@ The backend has layers. Each layer only uses the ones below it.
 | Services | `app/services` | Business rules, AI prompts, search, checks, evaluation |
 | Repositories | `app/repositories` | All database reads and writes |
 | Models | `app/models` | Database tables |
+| Workflows | `app/workflows` | The agents, their shared state, the routing rules, checkpoints and the MCP client |
 | Integrations | `app/integrations` | Talk to AI providers, with retries and a backup |
 | Core | `app/core` | Settings, database connection, table upgrades, encryption, error types |
 
@@ -57,7 +62,7 @@ The frontend is plain HTML, CSS and JavaScript modules. There is no framework an
 
 ## Database architecture
 
-PostgreSQL stores everything: tickets, reply drafts, documents and their search vectors, AI provider settings, model prices, traces and evaluation runs. There are ten tables, described in [Database documentation](08-database-documentation.md).
+PostgreSQL stores everything: tickets, reply drafts, documents and their search vectors, AI provider settings, model prices, traces and evaluation runs. The tables are described in [Database documentation](08-database-documentation.md).
 
 Search vectors are stored as JSON and compared in Python, so no vector database or PostgreSQL extension is needed.
 
@@ -69,6 +74,8 @@ Search vectors are stored as JSON and compared in Python, so no vector database 
 | Server | Browser, while a reply is drafted | Server-sent events (`/assist/stream`) |
 | Server | PostgreSQL | SQLAlchemy with the `psycopg` driver |
 | Server | AI provider | HTTPS, through the provider's SDK or REST API |
+| Server | MCP tool server | MCP over HTTP, with a shared token |
+| MCP tool server | Server | HTTP with JSON, signed in with its own service account |
 | Server | Redis, if set | The `redis` client, with a 1 second timeout |
 
 ### Ticket analysis
@@ -145,7 +152,7 @@ Ticket management, documents and search work without any AI provider.
 |---|---|---|
 | Local embeddings (`LocalHashingEmbedder`) | Free, offline, no extra API key | Matches words, not meaning, so it misses some paraphrases |
 | Vectors in PostgreSQL as JSON | Nothing extra to install | Every search reads every matching chunk. Meant for a small knowledge base |
-| Plain Python instead of a framework such as LangChain | Easier to test and follow | Features such a framework offers must be written by hand |
+| Plain Python for analysis and replies, LangGraph only for the agent workflow | Simple steps stay easy to follow. The workflow needs saved progress and a pause for approval, which LangGraph offers | Two styles in one project |
 | Traces in the project's own database | Data stays in-house, no extra account | No ready-made monitoring tool |
 | Word-overlap quality scores | Free and repeatable | A correct paraphrase can score low |
 | Reply streamed only after the checks pass | Unverified text is never shown as an answer | The agent waits until the AI has finished writing |

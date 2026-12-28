@@ -120,6 +120,7 @@ Creates the FastAPI application. It runs the table setup at startup, turns unexp
 | `search.html` | `search.js` | Search the documents |
 | `evaluation.html` | `evaluation.js` | Evaluation |
 | `traces.html` | `traces.js` | Request traces |
+| `chat.html` | `chat.js` | Support chat |
 | `metrics.html` | `metrics.js` | Usage metrics |
 | `settings.html` | `settings.js` | AI providers |
 

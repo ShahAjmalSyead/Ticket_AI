@@ -2,7 +2,7 @@
 
 Previous: [System architecture](02-system-architecture.md) | [Documentation home](README.md) | Next: [Installation and setup](04-installation-and-setup.md)
 
-**About versions.** `requirements.txt` lists packages without version numbers, so a new installation gets the newest versions. The versions below are the ones installed in the development environment when this document was written (December 2026). All tests pass with them.
+**About versions.** `requirements.txt` lists most packages without version numbers, so a new installation gets the newest versions. The versions below are the ones installed in the development environment when this document was written (December 2026). All tests pass with them.
 
 ## Backend
 
@@ -46,6 +46,9 @@ A current browser is needed. The scripts use modules, `fetch` streams and `TextD
 | OpenAI | Chat completions REST API | Default model `gpt-4.1-mini`. OpenAI has announced its shutdown for January 14, 2027, so set `OPENAI_MODEL` to a newer one |
 | Groq | OpenAI-format REST API | Built-in provider. No default model |
 | Anthropic Claude | SDK `anthropic` 2.23.0 | Default model `claude-opus-5-5` |
+| LangGraph | 1.3.6 | Agent workflow: steps, routing, pause and resume |
+| langgraph-checkpoint-postgres | 3.3.0 | Saves the workflow's progress in PostgreSQL |
+| MCP Python SDK (`mcp`) | 1.30.0 | The tool server and its client |
 | Local hashing embedder | Own code, 512 dimensions | Search vectors. Runs offline |
 | BM25 and rank fusion | Own code | Keyword search and combining results |
 

@@ -96,6 +96,17 @@ def test_every_tool_argument_is_documented(client):
     assert documented == {(tool.name, argument) for tool in listed for argument in tool.inputSchema["properties"]}
 
 
+def test_the_readme_lists_the_tools_and_the_settings_are_documented():
+    root = Path(__file__).parent.parent
+    listed = re.findall(r"^\| `(\w+)` \| (Read|Write) \| (No|\*\*Yes\*\*) \|", (root / "README.md").read_text(encoding="utf-8"), re.M)
+    assert listed == [
+        (t.name, "Read" if t.read_only else "Write", "**Yes**" if t.requires_approval else "No") for t in BY_NAME.values()
+    ]
+    settings_page = (root / "docs" / "09-configuration.md").read_text(encoding="utf-8")
+    for name in re.findall(r"^([A-Z_]+)=", (root / ".env.example").read_text(encoding="utf-8"), re.M):
+        assert f"`{name}`" in settings_page, name
+
+
 def test_no_tool_gives_raw_database_or_shell_access():
     forbidden = ("sql", "query", "shell", "exec", "file", "credential", "secret")
     for name in BY_NAME:

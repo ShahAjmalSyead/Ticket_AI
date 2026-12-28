@@ -13,6 +13,7 @@ Passwords are stored as salted PBKDF2-SHA256 hashes. After sign-in, the browser 
 | | Customer | Support agent | Administrator |
 |---|---|---|---|
 | Tickets they can open | Their own | Assigned to them | All |
+| Support chatbot | Own tickets, public documents | Assigned tickets, all documents | All tickets and documents |
 | Conversation with the other side | Yes | Yes | Yes |
 | Status, escalation, AI tools, internal notes | No | Yes | Yes |
 | Accept a ticket, own performance | No | Yes | No |
@@ -71,6 +72,7 @@ Keys in `.env` are plain text, so protect that file.
 |---|---|
 | Customer name and email fields | Stored in the database. Not sent to the AI provider |
 | Subject and description | Stored, and **sent to the AI provider**, including anything personal typed into them |
+| Resolved tickets | The problem and support's answer can be **sent to the AI provider** as evidence for another ticket, without the customer's name, email and long numbers |
 | Traces | Hold numbers, names of models and documents, and IDs. No customer text |
 | Search cache | Holds company passages. The question is only part of a hash |
 
@@ -80,7 +82,8 @@ Customer data in the database is not encrypted by the application. How the AI pr
 
 - A person must approve every reply, and the application cannot send anything.
 - Replies must cite sources and pass [automatic checks](06-functional-documentation.md#63-grounded-replies).
-- The AI can only use two tools, and both only read data. In an analysis it can read the subject and summary of another ticket.
+- In an analysis the AI can only use two tools, and both only read data. It can read the subject and summary of another ticket.
+- The [support chatbot](06-functional-documentation.md#612-support-chatbot) reads with the permissions of the person who is chatting. It can only prepare a change, and that person has to confirm it.
 
 ## Environment variables
 

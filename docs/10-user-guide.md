@@ -12,8 +12,8 @@ This guide is for support agents and administrators. No technical knowledge is n
 
 | Role | First page | Other pages |
 |---|---|---|
-| Customer | My tickets | New ticket |
-| Support agent | My dashboard | Assigned tickets, New ticket, Ticket analysis, Grounded replies, Agent workflow, Documents, Search, Request traces |
+| Customer | My tickets | Support chat, New ticket |
+| Support agent | My dashboard | Support chat, Assigned tickets, New ticket, Ticket analysis, Grounded replies, Agent workflow, Documents, Search, Request traces |
 | Administrator | Overview | All of the agent pages with every ticket, and Manage accounts, Evaluation, Usage metrics, AI providers |
 
 **First use:** an administrator should [add an AI model](#ai-providers) and [upload documents](#documents). Without them the AI pages cannot help you.
@@ -39,6 +39,15 @@ New administrators sign in with **Admin / Agent Login**. Setting a new password 
 4. **Grounded replies:** get a draft with sources, correct it, and approve it.
 5. Press **Approve and send to customer**. The customer sees the reply on their ticket. No email is sent.
 6. Set the status to Resolved or Closed.
+
+## Support chat
+
+1. Open **Support chat** and type a question, or press one of the examples.
+2. Customers can ask about their own tickets and the help documents. Staff can ask about every ticket they may open.
+3. If the assistant prepares a change, a box shows exactly what will happen. Press the button to do it, or **Cancel**.
+
+The assistant changes nothing by itself. Its answers can be wrong, so check important ones. The conversation is gone
+when you leave the page.
 
 ## Agent workflow
 
@@ -144,6 +153,12 @@ The questions belong to the sample documents, so the scores mean little without 
 ![Request traces page showing one request step by step](images/traces.png)
 
 Shows what happened in each AI request: which passages were found, which model answered, how long it took and what went wrong. Filter by request, result or ticket number, then click a trace number. It contains no customer text.
+
+## Overview: agent and AI numbers
+
+Administrators see three groups of numbers on **Overview**: tickets, the AI agent workflow, and AI usage.
+**Waiting for a decision** should not stay above zero for long: these plans need a person. If **Tool calls that worked**
+or **Failed requests** gets worse, look at the run on **Agent workflow** or at **Request traces**.
 
 ## Usage metrics
 
