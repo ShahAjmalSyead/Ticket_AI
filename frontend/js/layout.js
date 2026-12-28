@@ -13,6 +13,9 @@ const NAVIGATION = [
     ["admin.html", "Overview", ADMIN],
     ["agent.html", "My dashboard", AGENT],
   ]],
+  ["Assistant", [
+    ["chat.html", "Support chat", EVERYONE],
+  ]],
   ["Tickets", [
     ["my-tickets.html", "My tickets", CUSTOMER],
     ["index.html", isAdmin() ? "All tickets" : "Assigned tickets", STAFF],

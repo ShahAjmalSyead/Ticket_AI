@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Support chat | AI Customer Support Tickets</title>
+  <link rel="stylesheet" href="css/app.css" />
+  <script type="module" src="js/layout.js"></script>
+  <script type="module" src="js/pages/chat.js"></script>
+</head>
+<body>
+  <header id="sidebar"></header>
+
+  <main>
+    <div class="page-head">
+      <h1>Support chat</h1>
+      <p id="intro"></p>
+    </div>
+
+    <section>
+      <div class="section-head">
+        <h2>Conversation</h2>
+        <button class="secondary" id="clear-btn" type="button">New conversation</button>
+      </div>
+      <div id="examples" class="buttons"></div>
+      <div id="chat-log" class="chat-log" role="log" aria-live="polite" tabindex="0" aria-label="Conversation"></div>
+      <div id="proposal" class="callout attention" hidden></div>
+      <div id="chat-message" class="message" role="status"></div>
+      <form id="chat-form">
+        <label>Your message
+          <textarea name="message" id="chat-text" required maxlength="2000"></textarea>
+        </label>
+        <button type="submit" id="send-btn">Send</button>
+      </form>
+      <p class="muted">Answers are written by AI and can be wrong. Email addresses, long numbers and passwords are removed before the AI reads your message. The conversation is not saved: it is gone when you leave this page.</p>
+    </section>
+  </main>
+</body>
+</html>

@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.admin import router as admin_router
 from app.api.agent import router as agent_router
 from app.api.auth import router as auth_router
+from app.api.chat import router as chat_router
 from app.api.evaluations import router as evaluations_router
 from app.api.knowledge import router as knowledge_router
 from app.api.llm_config import router as llm_config_router
@@ -95,6 +96,7 @@ app.include_router(tickets_router)
 app.include_router(messages_router)
 app.include_router(workflows_router)
 app.include_router(mcp_router)
+app.include_router(chat_router)
 app.include_router(notes_router)
 app.include_router(replies_router)
 app.include_router(llm_config_router)

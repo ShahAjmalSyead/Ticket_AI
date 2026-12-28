@@ -47,7 +47,9 @@ def test_each_role_only_gets_its_own_pages():
     navigation = (FRONTEND_DIR / "js" / "layout.js").read_text(encoding="utf-8")
     roles = dict(re.findall(r'\["([\w-]+\.html)", .*, (\w+)\]', navigation))
 
-    assert {page for page, who in roles.items() if who in ("CUSTOMER", "EVERYONE")} == {"my-tickets.html", "new-ticket.html"}
+    assert {page for page, who in roles.items() if who in ("CUSTOMER", "EVERYONE")} == {
+        "chat.html", "my-tickets.html", "new-ticket.html",
+    }
     assert {"admin.html", "users.html", "settings.html"} <= {page for page, who in roles.items() if who == "ADMIN"}
     assert roles["agent.html"] == "AGENT"
 

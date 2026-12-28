@@ -1,4 +1,4 @@
-"""Removes secrets and contact details from text before it is written to a log."""
+"""Removes secrets and contact details from text before it is written to a log or sent to the chatbot's AI."""
 
 import re
 
