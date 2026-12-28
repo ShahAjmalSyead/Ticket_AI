@@ -26,6 +26,7 @@ from app.repositories.knowledge_repository import KnowledgeRepository
 from app.schemas.workflow import WorkflowDecisionRequest
 from app.services.cache import CacheBackend
 from app.services.embeddings import Embedder
+from app.services.resolved_tickets import ResolvedTicketSearch
 from app.services.retrieval import HybridRetriever
 from app.services.workflow_service import WorkflowService
 from app.workflows.checkpoints import get_checkpointer
@@ -60,7 +61,7 @@ def get_workflow_service(
     retriever = HybridRetriever(
         KnowledgeRepository(db), embedder, cache, cache_ttl_seconds=settings.cache_ttl_seconds
     )
-    graph = build_graph(provider, retriever, get_checkpointer(), tools)
+    graph = build_graph(provider, retriever, get_checkpointer(), tools, ResolvedTicketSearch(db))
     return WorkflowService(graph, db)
 
 

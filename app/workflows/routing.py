@@ -2,7 +2,7 @@
 
 from app.workflows.state import AgentAnalysis, WorkflowState
 
-# Research is tried again with a broader search this many times before the ticket is escalated.
+# How many searches a run may make. After the last one, a ticket without a good answer goes to a person.
 MAX_RESEARCH_ROUNDS = 2
 # Below this confidence the AI is not trusted to recommend anything, so a person takes over.
 MIN_CONFIDENCE = 0.6
@@ -21,12 +21,15 @@ def supervise(state: WorkflowState) -> dict:
                 return _go("research")
             return _stop(
                 "escalated",
-                "No knowledge base passages matched this ticket, so a person should take it.",
+                "No knowledge base passages or resolved tickets matched this ticket, so a person should take it.",
             )
         return _go("analysis")
 
     analysis = AgentAnalysis.model_validate(state["analysis"])
-    if analysis.escalate or analysis.confidence < MIN_CONFIDENCE:
+    if state.get("decision") is None and analysis.search_again_for and _is_unsure(analysis):
+        if state.get("research_rounds", 0) < MAX_RESEARCH_ROUNDS:
+            return _go("research")  # the analysis agent asked for passages about something else
+    if _is_unsure(analysis):
         return _stop(
             "escalated",
             "The AI is not confident enough to recommend a resolution, so a person should take it.",
@@ -46,6 +49,10 @@ def supervise(state: WorkflowState) -> dict:
             return _go("apply")  # the approved actions are made through the MCP tools
         return _stop("completed", "A support agent approved the proposed actions, and they were made.")
     return _stop("rejected", "A support agent rejected the proposed actions.")
+
+
+def _is_unsure(analysis: AgentAnalysis) -> bool:
+    return analysis.escalate or analysis.confidence < MIN_CONFIDENCE
 
 
 def _go(step: str) -> dict:

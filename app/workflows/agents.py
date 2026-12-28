@@ -1,7 +1,7 @@
 """The four agents. Each reads the shared state and returns only the fields it changes.
 
 - supervisor: decides the next step (see routing.py)
-- research: searches the knowledge base for evidence
+- research: searches the knowledge base and earlier resolved tickets for evidence
 - analysis: asks the AI for a structured answer based on that evidence
 - execution: proposes the actions. It never performs them before a person approves.
 - apply: after an approval, makes the approved changes through the MCP tool server.
@@ -27,6 +27,8 @@ from support_mcp.catalog import BY_NAME, EXECUTION_TOOLS
 logger = logging.getLogger(__name__)
 
 RESEARCH_TOP_K = 4
+# Added to a ticket number, so it can never be the number of a knowledge base passage.
+RESOLVED_TICKET_IDS = 1_000_000_000
 
 
 def log_event(agent: str, event: str, detail: str, started: float | None = None, **extra) -> dict:
@@ -49,12 +51,16 @@ def supervisor_node(state: WorkflowState) -> dict:
     return {**decision, "events": [log_event("supervisor", "decided", detail)]}
 
 
-def make_research_agent(retriever):
+def make_research_agent(retriever, resolved_tickets=None):
+    """resolved_tickets: a ResolvedTicketSearch, or None to search only the knowledge base."""
+
     def research(state: WorkflowState) -> dict:
         started = time.monotonic()
         rounds = state.get("research_rounds", 0) + 1
-        # The first search uses the whole ticket. A retry uses only the subject, to find looser matches.
-        query = state["subject"] if rounds > 1 else f"{state['subject']} {state['description']}"
+        # The first search uses the whole ticket. A second one uses the words the analysis agent asked for,
+        # or only the subject if nothing was found at all.
+        wanted = (state.get("analysis") or {}).get("search_again_for")
+        query = wanted or (state["subject"] if rounds > 1 else f"{state['subject']} {state['description']}")
         result = retriever.search(query, top_k=RESEARCH_TOP_K, use_cache=False)
         evidence = [
             Evidence(
@@ -67,10 +73,26 @@ def make_research_agent(retriever):
             for c in result.candidates
             if c.matched_terms > 0
         ]
+        earlier = resolved_tickets.search(query, exclude_ticket_id=state["ticket_id"]) if resolved_tickets else []
+        evidence += [
+            Evidence(
+                chunk_id=RESOLVED_TICKET_IDS + t.ticket_id,
+                filename=f"ticket-{t.ticket_id}",
+                title=f"Resolved ticket #{t.ticket_id}",
+                content=t.content,
+                score=t.score,
+            ).model_dump()
+            for t in earlier
+        ]
+        found = f"round {rounds}: {len(evidence) - len(earlier)} passages, {len(earlier)} resolved tickets"
+        # New passages come first. The earlier ones stay, because they may still help.
+        new = {e["chunk_id"] for e in evidence}
+        evidence += [e for e in state.get("evidence", []) if e["chunk_id"] not in new]
         return {
             "research_rounds": rounds,
             "evidence": evidence,
-            "events": [log_event("research", "searched", f"round {rounds}: {len(evidence)} passages", started)],
+            "analysis": None,  # the new passages need a new analysis
+            "events": [log_event("research", "searched", found, started)],
         }
 
     return research
@@ -107,7 +129,7 @@ def make_analysis_agent(provider: AIProvider):
         requests = [r["note"] for r in state.get("approvals", []) if r["decision"] == "request_changes"]
         if requests:
             prompt += CHANGES_PROMPT.format(
-                previous=state["analysis"]["recommended_resolution"],
+                previous=(state.get("analysis") or {}).get("recommended_resolution", "(none)"),
                 requests="\n".join(f"- {note}" for note in requests),
             )
         started = time.monotonic()
@@ -152,14 +174,21 @@ def make_analysis_agent(provider: AIProvider):
     return analyse
 
 
+# The longest note that the MCP tool and the support system accept.
+MAX_NOTE_LENGTH = 2000
+
+
 def plan_actions(state: WorkflowState) -> list[ProposedAction]:
     analysis = AgentAnalysis.model_validate(state["analysis"])
     ticket_id = state["ticket_id"]
+    note = f"AI suggestion: {analysis.recommended_resolution}"
+    if len(note) > MAX_NOTE_LENGTH:
+        note = note[: MAX_NOTE_LENGTH - 1] + "…"  # the reviewer sees and approves this shorter text
     return [
         ProposedAction(
             action="add_internal_note",
             ticket_id=ticket_id,
-            value=f"AI suggestion: {analysis.recommended_resolution}",
+            value=note,
             reason="Record what the AI found, for the support agent",
         ),
         ProposedAction(

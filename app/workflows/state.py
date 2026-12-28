@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 
 class Evidence(BaseModel):
-    """One knowledge-base passage the research agent found."""
+    """One knowledge base passage or resolved ticket that the research agent found."""
 
     chunk_id: int
     filename: str
@@ -25,6 +25,8 @@ class AgentAnalysis(BaseModel):
     needs_customer_info: bool = False
     escalate: bool = False
     uncertainty: str = Field(default="", max_length=1000)
+    # Other words to search for, when the passages do not answer the ticket. "" means no new search is needed.
+    search_again_for: str = Field(default="", max_length=200)
     sources_used: list[int] = Field(default_factory=list)  # chunk IDs the answer relies on
 
 

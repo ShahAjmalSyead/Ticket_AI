@@ -67,7 +67,7 @@ def _task_plan(run: dict) -> list[dict]:
     """The steps every run is planned to take, and which of them were done."""
     actions = run["proposed_actions"]
     return [
-        {"step": "Search the knowledge base", "done": run["research_rounds"] > 0},
+        {"step": "Search the knowledge base and resolved tickets", "done": run["research_rounds"] > 0},
         {"step": "Find the likely cause and a resolution", "done": run["analysis"] is not None},
         {"step": "Propose changes and get a decision", "done": run["decision"] is not None},
         {"step": "Make the approved changes", "done": bool(actions) and len(run["applied"]) == len(actions)},

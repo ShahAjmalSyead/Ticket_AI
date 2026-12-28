@@ -9,9 +9,13 @@ import re
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
+from pydantic import ValidationError
 
 from app.api.tickets import get_ai_provider
 from app.api.workflows import get_tool_client
@@ -22,13 +26,17 @@ from app.integrations.resilience import ResilientProvider
 from app.main import app
 from app.models.user import Role
 from app.models.workflow import WorkflowRun
-from app.workflows.agents import make_apply_agent
+from app.services.resolved_tickets import ResolvedTicketSearch
+from app.workflows.agents import make_analysis_agent, make_apply_agent, make_research_agent
+from app.workflows.graph import build_graph
 from app.workflows.mcp_client import ToolCallError
-from app.workflows.routing import MAX_PLAN_CHANGES, MAX_RESEARCH_ROUNDS, supervise
+from app.workflows.routing import MAX_PLAN_CHANGES, MAX_RESEARCH_ROUNDS, MIN_CONFIDENCE, supervise
+from app.workflows.state import AgentAnalysis, Evidence, ProposedAction
 from support_mcp.catalog import BY_NAME
 from tests.conftest import TestingSession
 from tests.mcp_helpers import InProcessTools
 from tests.test_access import make_user, sign_in, customer
+from tests.test_roles import assign, service, team  # noqa: F401
 
 SAMPLES = Path(__file__).resolve().parent.parent / "knowledge_base"
 
@@ -286,6 +294,19 @@ def test_the_supervisor_asks_for_analysis_once_there_is_evidence():
 def test_the_supervisor_stops_with_a_failure_when_something_went_wrong():
     result = supervise({"error": "boom", "evidence": [{"chunk_id": 1}], "analysis": None})
     assert (result["next_step"], result["status"]) == ("stop", "failed")
+
+
+def test_the_supervisor_searches_again_when_the_ai_asks_but_not_without_end():
+    analysis = {"likely_cause": "?", "confidence": 0.2, "recommended_resolution": "?", "search_again_for": "team access"}
+    state = {"evidence": [{"chunk_id": 1}], "analysis": analysis}
+    assert supervise({**state, "research_rounds": 1})["next_step"] == "research"
+    assert supervise({**state, "research_rounds": MAX_RESEARCH_ROUNDS})["status"] == "escalated"
+
+
+def test_a_sure_answer_does_not_cause_another_search():
+    analysis = {"likely_cause": "x", "confidence": 0.9, "recommended_resolution": "y", "search_again_for": "more"}
+    state = {"evidence": [{"chunk_id": 1}], "analysis": analysis, "research_rounds": 1}
+    assert supervise(state)["next_step"] == "execution"
 
 
 def test_checkpoint_storage_is_prepared_at_startup_not_during_a_request(monkeypatch):
@@ -728,3 +749,318 @@ def test_secrets_and_contact_details_are_removed_from_log_text(text, hidden):
 
 def test_useful_log_text_stays_readable():
     assert redact("add_internal_note on ticket 12, try 2") == "add_internal_note on ticket 12, try 2"
+
+
+# ---- Earlier resolved tickets as evidence ----
+
+def solved_ticket(http, answer, status="Resolved", subject="Card payment declined", **ticket):
+    """A ticket that support answered and finished."""
+    body = {
+        "customer_name": "Zoe Miller", "customer_email": "zoe@example.com", "subject": subject,
+        "description": "My card payment was declined at checkout. Write to zoe@example.com, Zoe Miller.", **ticket,
+    }
+    ticket_id = http.post("/api/tickets", json=body).json()["id"]
+    if answer:
+        assert http.post(f"/api/tickets/{ticket_id}/messages", json={"body": answer}).status_code == 201
+    http.patch(f"/api/tickets/{ticket_id}", json={"status": status})
+    return ticket_id
+
+
+@pytest.fixture
+def without_documents(client, provider, tools):
+    app.dependency_overrides[get_ai_provider] = lambda: provider
+    app.dependency_overrides[get_tool_client] = lambda: tools
+    return client
+
+
+def test_a_resolved_ticket_is_found_cited_and_shown_as_a_source(without_documents, provider):
+    http = without_documents
+    earlier = solved_ticket(http, "Hello Zoe, the bank blocked the card. Call 0300 1234567 to unblock it.")
+    prompts = []
+    real = provider.chat
+    provider.chat = lambda messages, tools: prompts.append(messages[0].content) or real(messages, tools)
+
+    run = http.post(f"/api/workflows/tickets/{open_payment_ticket(http)}").json()
+
+    assert run["status"] == "awaiting_approval"
+    assert [(s["title"], s["filename"]) for s in run["sources"]] == [(f"Resolved ticket #{earlier}", f"ticket-{earlier}")]
+    assert run["analysis"]["sources_used"] == [run["sources"][0]["chunk_id"]]
+    assert "the bank blocked the card" in prompts[0]
+    passages = prompts[0].split("Knowledge passages:")[1]
+    for private in ("Zoe", "zoe@", "Miller", "1234567"):
+        assert private not in passages
+    assert "0 passages, 1 resolved tickets" in run["events"][1]["detail"]
+
+
+def test_documents_come_before_resolved_tickets(workflow):
+    solved_ticket(workflow, "The bank blocked the card.")
+    run = workflow.post(f"/api/workflows/tickets/{open_payment_ticket(workflow)}").json()
+    titles = [s["title"] for s in run["sources"]]
+    assert titles[0] == "Payments" and titles[-1].startswith("Resolved ticket")
+
+
+@pytest.mark.parametrize(
+    "ticket",
+    [
+        {"answer": "The bank blocked the card.", "status": "In Progress"},  # not finished
+        {"answer": None},  # nobody wrote what helped
+        {"answer": "Update the app.", "subject": "Parcel lost", "description": "The parcel never arrived at my home."},
+        {"answer": "Look at the page.", "subject": "Card design", "description": "Which colours exist for gift boxes?"},
+    ],
+)
+def test_other_tickets_are_not_used_as_evidence(without_documents, ticket):
+    solved_ticket(without_documents, **ticket)
+    run = without_documents.post(f"/api/workflows/tickets/{open_payment_ticket(without_documents)}").json()
+    assert run["sources"] == [] and run["status"] == "escalated"
+
+
+def test_a_ticket_is_never_evidence_for_itself(without_documents):
+    ticket_id = solved_ticket(without_documents, "The bank blocked the card.")
+    assert without_documents.post(f"/api/workflows/tickets/{ticket_id}").json()["sources"] == []
+
+
+def test_an_internal_note_does_not_become_evidence(without_documents):
+    http = without_documents
+    ticket_id = solved_ticket(http, "The bank blocked the card.")
+    http.post(f"/api/tickets/{ticket_id}/notes", json={"text": "Customer looks like a fraudster"})
+    with TestingSession() as db:
+        found = ResolvedTicketSearch(db).search("card payment declined", exclude_ticket_id=0)
+    assert [t.ticket_id for t in found] == [ticket_id] and "fraudster" not in found[0].content
+
+
+# ---- Shared state, routing table and the plan of tasks ----
+
+SURE = {"likely_cause": "x", "confidence": 0.9, "recommended_resolution": "y", "sources_used": [1]}
+
+
+@pytest.mark.parametrize(
+    "model, data",
+    [
+        (AgentAnalysis, {**SURE, "confidence": 1.5}),
+        (AgentAnalysis, {**SURE, "confidence": -0.1}),
+        (AgentAnalysis, {**SURE, "likely_cause": ""}),
+        (AgentAnalysis, {**SURE, "sources_used": ["the payment guide"]}),
+        (AgentAnalysis, {"confidence": 0.9}),
+        (ProposedAction, {"action": "delete_ticket", "ticket_id": 1, "value": "x", "reason": "r"}),
+        (ProposedAction, {"action": "set_status", "ticket_id": "all", "value": "x", "reason": "r"}),
+        (Evidence, {"chunk_id": 1, "title": "Payments"}),
+    ],
+)
+def test_wrong_values_cannot_enter_the_shared_state(model, data):
+    with pytest.raises(ValidationError):
+        model.model_validate(data)
+
+
+PLAN = [{"action": "set_status"}, {"action": "add_internal_note"}]
+
+
+@pytest.mark.parametrize(
+    "state, step, status",
+    [
+        ({"analysis": {**SURE, "confidence": MIN_CONFIDENCE}}, "execution", None),  # just sure enough
+        ({"analysis": {**SURE, "confidence": MIN_CONFIDENCE - 0.01}}, "stop", "escalated"),
+        ({"analysis": {**SURE, "escalate": True}}, "stop", "escalated"),
+        ({"analysis": SURE, "decision": {"decision": "request_changes"}}, "analysis", None),
+        ({"analysis": SURE, "decision": {"decision": "reject"}}, "stop", "rejected"),
+        ({"analysis": SURE, "decision": {"decision": "approve"}, "proposed_actions": PLAN}, "apply", None),
+        ({"analysis": SURE, "decision": {"decision": "approve"}, "proposed_actions": PLAN, "applied": [{}]}, "apply", None),
+        ({"analysis": SURE, "decision": {"decision": "approve"}, "proposed_actions": PLAN, "applied": [{}, {}]}, "stop", "completed"),
+        ({"analysis": SURE, "decision": {"decision": "approve"}, "proposed_actions": PLAN, "apply_error": "no"}, "stop", "failed"),
+    ],
+)
+def test_the_supervisor_chooses_the_next_agent(state, step, status):
+    result = supervise({"research_rounds": 1, "evidence": [{"chunk_id": 1}], **state})
+    assert (result["next_step"], result.get("status")) == (step, status)
+
+
+def test_the_task_plan_is_ticked_off_while_the_run_moves_on(workflow, provider):
+    def done(run):
+        return [task["done"] for task in run["task_plan"]]
+
+    ticket_id, run_id = start_run(workflow)
+    waiting = workflow.get(f"/api/workflows/{run_id}").json()
+    assert [task["step"] for task in waiting["task_plan"]] == [
+        "Search the knowledge base and resolved tickets",
+        "Find the likely cause and a resolution",
+        "Propose changes and get a decision",
+        "Make the approved changes",
+    ]
+    assert done(waiting) == [True, True, False, False]
+    assert done(decide(workflow, run_id, "approve").json()) == [True] * 4
+
+    provider.raise_error = AIProviderError("down", retryable=False)
+    assert done(workflow.post(f"/api/workflows/tickets/{ticket_id}").json()) == [True, False, False, False]
+
+
+# ---- Saved progress ----
+
+class FixedSearch:
+    """Stands for the knowledge base search. Gives one prepared list of passages for each search."""
+
+    def __init__(self, *rounds):
+        self.rounds, self.queries = list(rounds), []
+
+    def search(self, query, **options):
+        self.queries.append(query)
+        return SimpleNamespace(candidates=self.rounds.pop(0))
+
+
+def passage(number, matched=2):
+    return SimpleNamespace(
+        chunk_id=number, filename=f"{number}.md", title=f"Guide {number}", content=f"text {number}",
+        rerank_score=0.5, matched_terms=matched,
+    )
+
+
+def test_a_paused_run_continues_from_its_checkpoint_after_a_restart(provider):
+    """The second graph stands for the restarted server. It may only finish the work, never repeat it."""
+    checkpoints, config = InMemorySaver(), {"configurable": {"thread_id": "c" * 32}}
+    ticket = {"run_id": "c" * 32, "ticket_id": 7, "subject": "Card declined", "description": "Help"}
+    build_graph(provider, FixedSearch([passage(1)]), checkpoints, tools=None).invoke(ticket, config)
+
+    calls = []
+    tools = SimpleNamespace(call=lambda name, arguments: calls.append((name, arguments["ticket_id"])))
+    restarted = build_graph(None, FixedSearch(), checkpoints, tools)  # no AI and no passages: using them would fail
+    saved = restarted.get_state(config)
+    assert saved.next == ("execution",) and saved.values["evidence"][0]["chunk_id"] == 1
+    assert calls == []
+
+    review = {
+        "decision": "approve", "note": None, "plan_version": 1, "reviewer_id": 1,
+        "reviewer_name": "Sara", "at": datetime.now(timezone.utc).isoformat(),
+    }
+    final = restarted.invoke(Command(resume=review), config)
+
+    assert final["status"] == "completed" and final["approvals"] == [review]
+    assert calls == [("add_internal_note", 7), ("update_ticket_status", 7)]
+    assert provider.calls == 1
+    # Another run has its own checkpoint.
+    assert restarted.get_state({"configurable": {"thread_id": "d" * 32}}).values == {}
+
+
+# ---- Research and analysis on their own ----
+
+def test_research_keeps_the_source_of_each_passage_and_drops_unrelated_ones():
+    result = make_research_agent(FixedSearch([passage(3), passage(4, matched=0)]))(
+        {"ticket_id": 1, "subject": "Card", "description": "declined"}
+    )
+    assert result["evidence"] == [
+        {"chunk_id": 3, "filename": "3.md", "title": "Guide 3", "content": "text 3", "score": 0.5}
+    ]
+
+
+def test_a_second_search_uses_the_words_the_analysis_asked_for_and_keeps_earlier_passages():
+    search = FixedSearch([passage(1), passage(2)], [passage(2), passage(5)])
+    research = make_research_agent(search)
+    state = {"ticket_id": 1, "subject": "Card", "description": "declined"}
+    state |= research(state)
+    state["analysis"] = {**SURE, "search_again_for": "bank limits"}
+
+    second = research(state)
+
+    assert search.queries == ["Card declined", "bank limits"]
+    assert [e["chunk_id"] for e in second["evidence"]] == [2, 5, 1]  # new ones first, none twice
+    assert (second["research_rounds"], second["analysis"]) == (2, None)
+
+
+def analyse(answer: str) -> dict:
+    fake = SimpleNamespace(chat=lambda messages, tools: ProviderTurn(text=answer))
+    evidence = [{"chunk_id": 1, "filename": "1.md", "title": "Guide", "content": "text"}]
+    return make_analysis_agent(fake)({"subject": "Card", "description": "declined", "evidence": evidence})
+
+
+def test_only_sources_that_were_really_found_are_kept():
+    assert analyse(json.dumps({**SURE, "sources_used": [1, 999]}))["analysis"]["sources_used"] == [1]
+    invented = analyse(json.dumps({**SURE, "sources_used": [999]}))["analysis"]
+    assert invented["sources_used"] == [] and invented["escalate"] is True
+    assert "No knowledge base passage supports this answer" in invented["uncertainty"]
+
+
+def test_an_answer_inside_a_code_block_is_read():
+    assert analyse(f"```json\n{json.dumps(SURE)}\n```")["analysis"]["confidence"] == 0.9
+
+
+@pytest.mark.parametrize(
+    "answer", ["", "[]", "null", json.dumps({**SURE, "confidence": 7}), json.dumps({"likely_cause": "x"}), '{"likely_cause": "x"']
+)
+def test_an_answer_in_the_wrong_form_is_a_failure_and_not_a_guess(answer):
+    result = analyse(answer)
+    assert "could not be read" in result["error"] and "analysis" not in result
+
+
+def test_a_very_long_answer_still_fits_in_the_note(workflow, provider):
+    provider.answer["recommended_resolution"] = "x" * 2000
+    ticket_id, run_id = start_run(workflow)
+    shown = workflow.get(f"/api/workflows/{run_id}").json()["proposed_actions"][0]["value"]
+    assert len(shown) == 2000 and shown.endswith("…")
+
+    assert decide(workflow, run_id, "approve").json()["status"] == "completed"
+    assert workflow.get(f"/api/tickets/{ticket_id}/notes").json()[0]["text"] == shown  # exactly what was approved
+
+
+# ---- Approval happens once, and only by the right people ----
+
+def test_a_second_approval_never_repeats_the_changes(workflow, tools):
+    ticket_id, run_id = start_run(workflow)
+    real_call, during = tools.call, []
+
+    def approve_again_meanwhile(name, arguments):
+        tools.call = real_call  # so that a second approval that gets through ends, and does not start a third
+        during.append(decide(workflow, run_id, "approve").status_code)
+        tools.call = approve_again_meanwhile
+        return real_call(name, arguments)
+
+    tools.call = approve_again_meanwhile
+    assert decide(workflow, run_id, "approve").json()["status"] == "completed"
+    tools.call = real_call
+
+    assert during == [409, 409]  # while the first approval is still being worked on
+    assert decide(workflow, run_id, "approve").status_code == 409  # and afterwards
+    assert [name for name, _ in tools.calls] == ["add_internal_note", "update_ticket_status"]
+    assert len(workflow.get(f"/api/tickets/{ticket_id}/notes").json()) == 1
+
+
+@pytest.fixture
+def waiting_run(team, provider):  # noqa: F811
+    """Ali's ticket, assigned to Sara, with a plan that waits for her decision."""
+    load_payment_guide(team.http, team.admin)
+    ticket_id = open_payment_ticket(team.http, headers=team.ali)
+    assert assign(team, ticket_id, "sara").status_code == 200
+    tools = InProcessTools(team.http)
+    app.dependency_overrides[get_ai_provider] = lambda: provider
+    app.dependency_overrides[get_tool_client] = lambda: tools
+    run_id = team.http.post(f"/api/workflows/tickets/{ticket_id}", headers=team.sara).json()["run_id"]
+    return SimpleNamespace(ticket_id=ticket_id, run_id=run_id, tools=tools)
+
+
+def test_the_tools_give_a_customer_account_no_staff_powers(team, waiting_run):  # noqa: F811
+    """Even with the server's token: the support system checks the account behind every tool call."""
+    tools, about = waiting_run.tools, {"ticket_id": waiting_run.ticket_id, "run_id": waiting_run.run_id}
+    team.http.headers.update(team.zoe)
+    try:
+        for name, arguments, code in [
+            ("get_ticket", {"ticket_id": waiting_run.ticket_id}, "backend_404"),  # Ali's ticket
+            ("get_ticket_history", {"ticket_id": waiting_run.ticket_id}, "backend_403"),
+            ("search_knowledge_base", {"query": "card"}, "backend_403"),
+            ("update_ticket_status", {**about, "status": "Closed"}, "backend_403"),
+            ("add_internal_note", {**about, "text": "x", "idempotency_key": "k"}, "backend_403"),
+        ]:
+            with pytest.raises(ToolCallError) as exc:
+                tools.call(name, arguments)
+            assert exc.value.code == code, name
+        assert tools.call("list_tickets", {}) == []
+    finally:
+        del team.http.headers["Authorization"]
+
+
+def test_the_server_log_holds_no_secrets_when_a_tool_fails(workflow, tools, caplog):
+    tools.failures["add_internal_note"] = ToolCallError(
+        "backend_500", "password=hunter2 refused for ali@example.com", transient=False
+    )
+    _, run_id = start_run(workflow)
+    with caplog.at_level("DEBUG"):
+        run = decide(workflow, run_id, "approve").json()
+
+    assert "add_internal_note try 1 failed (backend_500)" in caplog.text
+    for text in (caplog.text, json.dumps(run)):
+        assert "hunter2" not in text and "ali@example.com" not in text

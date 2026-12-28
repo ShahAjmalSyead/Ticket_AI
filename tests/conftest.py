@@ -1,10 +1,13 @@
 import json
+import socket
 from types import SimpleNamespace
 import os
 
 # Set before the app is imported, so tests never use your real database or API key.
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["GEMINI_API_KEY"] = "test-key"
+# Without a token the workflow cannot call the tool server that may be running on this computer.
+os.environ["MCP_SERVER_TOKEN"] = ""
 from cryptography.fernet import Fernet  # noqa: E402
 
 os.environ["ENCRYPTION_KEY"] = Fernet.generate_key().decode()  # random, test-only
@@ -54,6 +57,35 @@ class FakeProvider(AIProvider):
         if self.error is not None:
             raise self.error
         return ProviderTurn(text=json.dumps(self.result.model_dump()))
+
+
+LOCAL_HOSTS = {None, "", "localhost", "127.0.0.1", "::1", "0.0.0.0", "testserver"}
+
+
+@pytest.fixture(autouse=True)
+def no_internet(monkeypatch):
+    """Tests may only connect to this computer, so a forgotten fake can never make a paid AI call.
+
+    Both are needed: asyncio on Windows connects without socket.connect, but it always looks up the host.
+    """
+    look_up, connect = socket.getaddrinfo, socket.socket.connect
+
+    def check(host):
+        host = host.decode() if isinstance(host, bytes) else host
+        if host not in LOCAL_HOSTS:
+            raise OSError(f"Tests may not use the internet (tried {host})")
+
+    def local_look_up(host, *args, **kwargs):
+        check(host)
+        return look_up(host, *args, **kwargs)
+
+    def local_connect(self, address):
+        if isinstance(address, tuple):
+            check(address[0])
+        return connect(self, address)
+
+    monkeypatch.setattr(socket, "getaddrinfo", local_look_up)
+    monkeypatch.setattr(socket.socket, "connect", local_connect)
 
 
 @pytest.fixture

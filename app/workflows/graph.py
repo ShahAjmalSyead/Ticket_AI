@@ -13,11 +13,11 @@ from app.workflows.agents import (
 from app.workflows.state import WorkflowState
 
 
-def build_graph(provider: AIProvider, retriever, checkpointer, tools):
+def build_graph(provider: AIProvider, retriever, checkpointer, tools, resolved_tickets=None):
     """tools: anything with call(name, arguments), such as MCPToolClient. Used only after an approval."""
     builder = StateGraph(WorkflowState)
     builder.add_node("supervisor", supervisor_node)
-    builder.add_node("research", make_research_agent(retriever))
+    builder.add_node("research", make_research_agent(retriever, resolved_tickets))
     builder.add_node("analysis", make_analysis_agent(provider))
     builder.add_node("execution", execution_node)
     builder.add_node("apply", make_apply_agent(tools))
