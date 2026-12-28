@@ -17,7 +17,6 @@ erDiagram
     tickets ||--o{ ticket_events : "has"
     users |o--o{ tickets : "is assigned"
     knowledge_documents ||--o{ knowledge_chunks : "is split into"
-    knowledge_chunks ||--o| knowledge_embeddings : "has"
     llm_providers ||--o{ llm_provider_configs : "offers"
 
     tickets {
@@ -46,17 +45,13 @@ erDiagram
         varchar document_type
         varchar category
         int chunk_count
+        varchar content_hash
     }
     knowledge_chunks {
         int id PK
         int document_id FK
         int chunk_index
         text content
-    }
-    knowledge_embeddings {
-        int chunk_id PK, FK
-        varchar model
-        json vector
     }
     llm_providers {
         int id PK
@@ -108,7 +103,6 @@ The diagram shows the main columns. All columns are listed below.
 | `ticket_messages.ticket_id`, `ticket_events.ticket_id`, `ticket_notes.ticket_id` | `tickets.id` | Many to one | They are deleted |
 | `tickets.assigned_to_id` | `users.id` | Many to one | The ticket becomes unassigned |
 | `knowledge_chunks.document_id` | `knowledge_documents.id` | Many to one | Passages are deleted |
-| `knowledge_embeddings.chunk_id` | `knowledge_chunks.id` | One to one | The vector is deleted |
 | `llm_provider_configs.provider` | `llm_providers.slug` | Many to one | Refused while models exist |
 
 ## Tables
@@ -185,7 +179,9 @@ The history of a ticket: `id`, `ticket_id`, `kind` (`created`, `status`, `assign
 | `document_type` | VARCHAR(30) | No | |
 | `category` | VARCHAR(20) | No | |
 | `chunk_count` | INTEGER | No | Number of passages |
+| `content_hash` | VARCHAR(64) | Yes | Fingerprint of the text, indexed. Finds a second upload of the same text |
 | `created_at` | TIMESTAMPTZ | No | |
+| `updated_at` | TIMESTAMPTZ | Yes | Last update |
 
 ### `knowledge_chunks`
 
@@ -196,13 +192,20 @@ The history of a ticket: `id`, `ticket_id`, `kind` (`created`, `status`, `assign
 | `chunk_index` | INTEGER | No | Position in the document, from 0 |
 | `content` | TEXT | No | The passage |
 
-### `knowledge_embeddings`
+### ChromaDB: the vectors
 
-| Column | Type | Optional | Description |
-|---|---|---|---|
-| `chunk_id` | INTEGER | No | Primary key, and foreign key to `knowledge_chunks` |
-| `model` | VARCHAR(100) | No | The embedder, `local-hashing-512` |
-| `vector` | JSON | No | 512 numbers |
+The vectors are not in PostgreSQL. ChromaDB keeps them in the folder `CHROMA_PATH`, in one collection for each embedding model and size, for example `knowledge-gemini-embedding-2-768`. So vectors of different models are never mixed. The collection also stores the name of the model and the number of dimensions. It compares by cosine similarity.
+
+| Part of an entry | Content |
+|---|---|
+| ID | `chunk-` and the ID from `knowledge_chunks`. Saving a passage again replaces its entry |
+| Vector | 768 numbers from Gemini |
+| Document | The text of the passage |
+| Metadata | `chunk_id`, `document_id`, `chunk_index`, `title`, `filename`, `document_type`, `category`, `content_hash` |
+
+PostgreSQL is the source of truth. `python scripts/migrate_to_chroma.py` makes ChromaDB match it again, at any time.
+
+Databases from an older version also have the table `knowledge_embeddings` with the earlier vectors. It is no longer used. See [Tables and upgrades](04-installation-and-setup.md#47-tables-and-upgrades).
 
 ### `llm_providers`
 
@@ -285,7 +288,7 @@ The current price of each model. The pair of `provider` and `model` is unique.
 
 ```mermaid
 flowchart LR
-    U["Upload"] --> KD[("knowledge_documents<br/>knowledge_chunks<br/>knowledge_embeddings")]
+    U["Upload"] --> KD[("knowledge_documents<br/>knowledge_chunks<br/>and ChromaDB")]
     T["New ticket"] --> TK[("tickets")]
     TK --> AN["Analysis"] --> TK
     KD --> AN

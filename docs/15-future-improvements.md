@@ -35,8 +35,10 @@ Previous: [Troubleshooting](14-troubleshooting.md) | [Documentation home](README
 
 | Suggestion | Why | Where to start |
 |---|---|---|
-| Neural embeddings | Finds passages by meaning | Implement the `Embedder` interface in `embeddings.py`. Existing passages need new vectors |
-| Vector database or `pgvector` | Faster search in large collections | `KnowledgeRepository.search_corpus`, `HybridRetriever` |
+| A reranking model | Judges the best passages again, so that off-topic questions get none | `HybridRetriever._rank` |
+| A keyword index in the database | BM25 now reads every passage for each search | `KnowledgeRepository.search_corpus` |
+| ChromaDB as a separate server | Several server processes | `app/core/chroma.py` |
+| Cost of embeddings in Usage metrics | Shows the full cost | `gemini_embedder.py`, `tracing.py` |
 | Scoring by an AI model, for example with RAGAS | Judges meaning, not words. Costs AI calls | `evaluation_service.py` |
 | Text recognition for scanned PDFs | More documents become usable | `text_extraction.py` |
 

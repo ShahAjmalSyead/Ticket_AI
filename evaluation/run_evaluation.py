@@ -4,7 +4,8 @@ Usage (from the project folder, after seeding the knowledge base):
     python -m evaluation.run_evaluation
 
 Results are saved to the database and written to evaluation/reports/latest.json and latest.md.
-This calls the configured AI provider once per case.
+This calls the configured AI provider once per case, and Gemini for the search.
+Stop the app first: only one program may use ChromaDB at a time.
 """
 
 import sys
@@ -13,8 +14,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app.api.dependencies import get_embedder  # noqa: E402
+from app.api.dependencies import get_embedder, get_retriever, get_vectors  # noqa: E402
 from app.api.tickets import get_ai_provider  # noqa: E402
+from app.core.chroma import chroma  # noqa: E402
 from app.core.config import settings  # noqa: E402
 from app.core.database import SessionLocal, engine  # noqa: E402
 from app.core.migrations import init_database  # noqa: E402
@@ -26,7 +28,6 @@ from app.services.cache import get_cache  # noqa: E402
 from app.services.evaluation_service import run_and_store, write_reports  # noqa: E402
 from app.services.grounded_assist_service import GroundedAssistService  # noqa: E402
 from app.services.pricing import load_pricing  # noqa: E402
-from app.services.retrieval import HybridRetriever  # noqa: E402
 
 
 def main() -> int:
@@ -38,9 +39,7 @@ def main() -> int:
             return 1
 
         provider = get_ai_provider(db)  # same provider the API uses (saved config, else .env)
-        retriever = HybridRetriever(
-            KnowledgeRepository(db), get_embedder(), get_cache(), cache_ttl_seconds=settings.cache_ttl_seconds
-        )
+        retriever = get_retriever(db, get_vectors(), get_embedder(), get_cache())
         assist = GroundedAssistService(
             retriever,
             provider,
@@ -66,6 +65,7 @@ def main() -> int:
         return 0
     finally:
         db.close()
+        chroma.close()
 
 
 if __name__ == "__main__":

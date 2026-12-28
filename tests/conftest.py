@@ -1,5 +1,7 @@
 import json
 import socket
+import tempfile
+import uuid
 from types import SimpleNamespace
 import os
 
@@ -8,6 +10,9 @@ os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["GEMINI_API_KEY"] = "test-key"
 # Without a token the workflow cannot call the tool server that may be running on this computer.
 os.environ["MCP_SERVER_TOKEN"] = ""
+# ChromaDB writes to a temporary folder, never to your real vectors.
+CHROMA_FOLDER = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+os.environ["CHROMA_PATH"] = CHROMA_FOLDER.name
 from cryptography.fernet import Fernet  # noqa: E402
 
 os.environ["ENCRYPTION_KEY"] = Fernet.generate_key().decode()  # random, test-only
@@ -18,15 +23,18 @@ from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
-from app.api.dependencies import get_cache_dependency, get_rate_limiter  # noqa: E402
+from app.api.dependencies import get_cache_dependency, get_embedder, get_rate_limiter, get_vectors  # noqa: E402
 from app.api.access import get_current_user  # noqa: E402
 from app.api.tickets import get_ai_provider  # noqa: E402
+from app.core.chroma import chroma  # noqa: E402
 from app.core.database import Base, get_db  # noqa: E402
 from app.integrations.base import AIProvider, ProviderTurn, TicketAnalysis  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.user import Role, User  # noqa: E402
+from app.repositories.vector_repository import VectorRepository  # noqa: E402
 from app.services.cache import MemoryCache  # noqa: E402
 from app.services.rate_limit import SlidingWindowRateLimiter  # noqa: E402
+from evaluation.offline import HashingEmbedder  # noqa: E402
 
 test_engine = create_engine(
     "sqlite://",
@@ -88,6 +96,17 @@ def no_internet(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", local_connect)
 
 
+def new_vectors() -> VectorRepository:
+    """The real ChromaDB code in the temporary folder, with an empty collection of its own."""
+    return VectorRepository(chroma, f"test-{uuid.uuid4().hex}", HashingEmbedder.dimensions)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def close_chroma():
+    yield
+    chroma.close()
+
+
 @pytest.fixture
 def fake_ai() -> FakeProvider:
     return FakeProvider()
@@ -105,6 +124,9 @@ def _install_overrides(fake_ai):
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_ai_provider] = lambda: fake_ai
+    vectors, embedder = new_vectors(), HashingEmbedder()
+    app.dependency_overrides[get_vectors] = lambda: vectors
+    app.dependency_overrides[get_embedder] = lambda: embedder
     # A fresh cache and a high limit for every test, so tests never share state.
     app.dependency_overrides[get_cache_dependency] = lambda: MemoryCache()
     app.dependency_overrides[get_rate_limiter] = lambda: SlidingWindowRateLimiter(limit=10_000)
@@ -169,8 +191,9 @@ def seeded(kb_session):
     from app.services.sample_knowledge import KNOWLEDGE_BASE_DIR, SAMPLE_DOCUMENTS
 
     cache = MemoryCache()
-    service = KnowledgeService(KnowledgeRepository(kb_session))
+    vectors = new_vectors()
+    service = KnowledgeService(KnowledgeRepository(kb_session), vectors, HashingEmbedder())
     for filename, (title, document_type, category) in SAMPLE_DOCUMENTS.items():
         data = (KNOWLEDGE_BASE_DIR / filename).read_bytes()
         service.upload(filename, data, title, document_type, category)
-    return SimpleNamespace(db=kb_session, cache=cache, service=service)
+    return SimpleNamespace(db=kb_session, cache=cache, service=service, vectors=vectors)

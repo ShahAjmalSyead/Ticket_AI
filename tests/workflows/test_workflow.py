@@ -316,6 +316,7 @@ def test_checkpoint_storage_is_prepared_at_startup_not_during_a_request(monkeypa
     prepared = []
     monkeypatch.setattr("app.main.init_database", lambda engine: None)
     monkeypatch.setattr("app.main.get_checkpointer", lambda: prepared.append(True))
+    monkeypatch.setattr("app.main.check_vectors", lambda: None)
 
     with TestClient(app):  # "with" runs the startup code
         assert prepared == [True]
@@ -967,7 +968,7 @@ class FixedSearch:
 def passage(number, matched=2):
     return SimpleNamespace(
         chunk_id=number, filename=f"{number}.md", title=f"Guide {number}", content=f"text {number}",
-        rerank_score=0.5, matched_terms=matched,
+        rerank_score=0.5, matched_terms=matched, relevant=matched > 0,
     )
 
 

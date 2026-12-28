@@ -44,6 +44,16 @@ class Settings(BaseSettings):
     # Retrieval and embeddings.
     retrieval_top_k: int = 4
     embedding_batch_size: int = 64
+    # The Gemini model that turns text into vectors, with GEMINI_API_KEY. After a change of model or size,
+    # run scripts/migrate_to_chroma.py: vectors of different models cannot be compared.
+    embedding_model: str = "gemini-embedding-2"
+    embedding_dimensions: int = 768
+    # Cosine similarity from which a passage counts as related to a question. It belongs to the model above.
+    embedding_min_similarity: float = 0.56
+
+    # The folder of ChromaDB, the vector database. A relative path starts at the project folder.
+    # Only one process may use it at a time.
+    chroma_path: str = "chroma_data"
 
     # Optional prices for models that have none in the model_prices table (see services/pricing.py),
     # e.g. {"gpt-4.1-mini": {"input_per_million": 0.4, "output_per_million": 1.6}}.

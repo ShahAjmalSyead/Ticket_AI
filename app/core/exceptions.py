@@ -151,6 +151,17 @@ class KnowledgeDocumentNotFoundError(Exception):
         super().__init__(f"Knowledge document {document_id} not found")
 
 
+class DuplicateDocumentError(Exception):
+    """Raised when the knowledge base already has a document with the same text."""
+
+    def __init__(self, title: str):
+        super().__init__(f"This document is already in the knowledge base, as '{title}'")
+
+
+class VectorStoreError(Exception):
+    """Raised when ChromaDB, the vector database, cannot be opened or does not answer."""
+
+
 class UnsupportedFileTypeError(Exception):
     """Raised when an uploaded file is not PDF, TXT or Markdown."""
 

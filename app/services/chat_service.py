@@ -132,12 +132,9 @@ class ChatTools:
 
     def _search_help(self, arguments: dict) -> dict:
         query = _required_text(arguments, "query", 500)
-        types = (None,) if self.user.is_staff else CUSTOMER_DOCUMENT_TYPES
-        found = []
-        for document_type in types:
-            result, _ = self.trace.search(self.retriever, query, top_k=SEARCH_RESULTS, document_type=document_type)
-            found += [c for c in result.candidates if c.matched_terms > 0]
-        found = sorted(found, key=lambda c: -c.rerank_score)[:SEARCH_RESULTS]
+        types = None if self.user.is_staff else CUSTOMER_DOCUMENT_TYPES
+        result, _ = self.trace.search(self.retriever, query, top_k=SEARCH_RESULTS, document_type=types)
+        found = [c for c in result.candidates if c.relevant]
         self.sources += [c.title for c in found if c.title not in self.sources]
         return {"results": [{"title": c.title, "text": c.content[:EXCERPT_CHARS]} for c in found]}
 

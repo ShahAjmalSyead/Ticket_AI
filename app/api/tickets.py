@@ -7,7 +7,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.access import get_current_user, require_admin, require_staff_ticket, require_ticket_access
-from app.api.dependencies import enforce_rate_limit, get_cache_dependency, get_embedder
+from app.api.dependencies import enforce_rate_limit, get_retriever
 from app.api.replies import get_reply_review_service
 from app.core.config import settings
 from app.core.database import get_db
@@ -22,7 +22,6 @@ from app.integrations.base import AIProvider
 from app.models.ticket import Ticket
 from app.models.user import User
 from app.integrations.factory import build_provider, wrap_with_resilience
-from app.repositories.knowledge_repository import KnowledgeRepository
 from app.repositories.llm_config_repository import LLMConfigRepository
 from app.repositories.ticket_repository import TicketRepository
 from app.repositories.trace_repository import TraceRepository
@@ -36,8 +35,6 @@ from app.schemas.ticket import (
     TicketUpdate,
 )
 from app.services.analysis_service import AnalysisService
-from app.services.cache import CacheBackend
-from app.services.embeddings import Embedder
 from app.services.grounded_assist_service import GroundedAssistService
 from app.services.llm_config_service import LLMConfigService
 from app.services.pricing import load_pricing
@@ -177,12 +174,8 @@ def analyze_ticket(
     ticket_id: int,
     db: Session = Depends(get_db),
     provider: AIProvider = Depends(get_ai_provider),
-    cache: CacheBackend = Depends(get_cache_dependency),
-    embedder: Embedder = Depends(get_embedder),
+    retriever: HybridRetriever = Depends(get_retriever),
 ):
-    retriever = HybridRetriever(
-        KnowledgeRepository(db), embedder, cache, cache_ttl_seconds=settings.cache_ttl_seconds
-    )
     service = AnalysisService(
         TicketRepository(db),
         provider,
@@ -201,12 +194,8 @@ def analyze_ticket(
 def get_grounded_assist(
     db: Session = Depends(get_db),
     provider: AIProvider = Depends(get_ai_provider),
-    cache: CacheBackend = Depends(get_cache_dependency),
-    embedder: Embedder = Depends(get_embedder),
+    retriever: HybridRetriever = Depends(get_retriever),
 ) -> GroundedAssistService:
-    retriever = HybridRetriever(
-        KnowledgeRepository(db), embedder, cache, cache_ttl_seconds=settings.cache_ttl_seconds
-    )
     return GroundedAssistService(
         retriever,
         provider,

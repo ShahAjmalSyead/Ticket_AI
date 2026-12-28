@@ -85,6 +85,7 @@ Validation errors have a list. The rejected value is left out on purpose, becaus
 | POST | [`/api/tickets/{ticket_id}/replies/{reply_id}/reject`](#post-apiticketsticket_idrepliesreply_idreject) | Reject a draft |
 | POST | [`/api/knowledge/documents`](#post-apiknowledgedocuments) | Upload a document |
 | GET | [`/api/knowledge/documents`](#get-apiknowledgedocuments) | List documents |
+| PATCH | [`/api/knowledge/documents/{document_id}`](#patch-apiknowledgedocumentsdocument_id) | Update a document |
 | DELETE | [`/api/knowledge/documents/{document_id}`](#delete-apiknowledgedocumentsdocument_id) | Delete a document |
 | POST | [`/api/knowledge/search`](#post-apiknowledgesearch) | Search |
 | GET | [`/api/llm/providers`](#get-apillmproviders) | List providers and their models |
@@ -478,7 +479,7 @@ The specification suggests names and allows the existing ones. This is how they 
 
 ### POST /api/knowledge/documents
 
-Uploads one file and makes it searchable. Send `multipart/form-data`:
+Uploads one file and makes it searchable. **Rate limited**, because it calls Gemini. Send `multipart/form-data`:
 
 | Form field | Type | Required | Rules |
 |---|---|---|---|
@@ -501,27 +502,34 @@ curl.exe -X POST http://127.0.0.1:8000/api/knowledge/documents -F "file=@knowled
   "document_type": "Troubleshooting",
   "category": "Billing",
   "chunk_count": 3,
-  "created_at": "2026-12-22T13:00:33.127025"
+  "created_at": "2026-12-22T13:00:33.127025",
+  "updated_at": null
 }
 ```
 
 | Error | When | Example |
 |---|---|---|
+| `409` | A stored document has the same text | `This document is already in the knowledge base, as 'Refund policy'` |
 | `413` | Larger than 5 MB | `The file is larger than 5 MB` |
 | `415` | Other file type | `Unsupported file type '.docx'. Use PDF, TXT or MD.` |
 | `422` | Empty, unreadable, not UTF-8, or password-protected | `No readable text was found in the file` |
+| `502`, `503` | Gemini (`502`) or ChromaDB (`503`) did not answer. Nothing was saved | `The document was not saved. ...` |
 
 ### GET /api/knowledge/documents
 
 **Response `200`:** a list of document objects, as above.
 
+### PATCH /api/knowledge/documents/{document_id}
+
+Changes a document. **Rate limited.** The form fields are the same as for the upload, but all are optional: fields that are not sent stay as they are. With a `file`, the text is replaced. The document keeps its ID. **Response `200`:** the document. **Errors:** `404`, and those of the upload.
+
 ### DELETE /api/knowledge/documents/{document_id}
 
-Deletes the document and its passages. **Response `204`**. **Errors:** `404`.
+Deletes the document, its passages and their vectors. **Response `204`**. **Errors:** `404`, `503`.
 
 ### POST /api/knowledge/search
 
-Searches the documents. **Rate limited.** Uses no AI provider.
+Searches the documents by meaning and by keywords. **Rate limited.** The question is sent to Gemini to get its vector.
 
 | Field | Type | Required | Rules |
 |---|---|---|---|
@@ -529,6 +537,7 @@ Searches the documents. **Rate limited.** Uses no AI provider.
 | `top_k` | integer | No | 1 to 20, default 5 |
 | `category` | string | No | As for upload |
 | `document_type` | string | No | As for upload |
+| `document_id` | integer | No | Search only this document |
 
 ```json
 { "query": "card declined", "top_k": 1 }
@@ -541,6 +550,7 @@ Searches the documents. **Rate limited.** Uses no AI provider.
   "query": "card declined",
   "rewritten_query": "card declin",
   "cache_hit": false,
+  "semantic": true,
   "results": [
     {
       "chunk_id": 14,
@@ -550,17 +560,17 @@ Searches the documents. **Rate limited.** Uses no AI provider.
       "document_type": "Troubleshooting",
       "category": "Billing",
       "chunk_index": 0,
-      "rerank_score": 1.0,
+      "rerank_score": 0.47,
       "coverage": 1.0,
       "keyword_score": 5.6483,
-      "vector_score": 0.3021,
+      "vector_score": 0.7412,
       "excerpt": "# Troubleshooting Guide: Payments and Billing ## Payment fails with \"card declined\" 1. Ask the customer to check that the card number, expiry date, an..."
     }
   ]
 }
 ```
 
-`rerank_score` (0 to 1) decides the order. `coverage` is the share of the question's key words found in the passage. **Errors:** `429`.
+The numbers are only an example. `rerank_score` (0 to 1) is the combined strength. Passages that may be used as a source come first, then the highest score. `vector_score` is the similarity in meaning; it is `0` when the passage is not among the 20 closest. `semantic` is `false` when only keywords could be used. `coverage` is the share of the question's key words found in the passage. **Errors:** `429`.
 
 ## AI providers and models
 

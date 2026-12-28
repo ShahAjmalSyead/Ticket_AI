@@ -36,9 +36,10 @@ from app.main import app
 from app.models.user import Role
 from app.repositories.knowledge_repository import KnowledgeRepository
 from app.repositories.user_repository import UserRepository
+from app.repositories.vector_repository import VectorRepository
 from app.services.auth_service import AuthService
 from app.services.cache import MemoryCache
-from app.services.embeddings import LocalHashingEmbedder
+from app.services.embeddings import Embedder
 from app.services.evaluation_service import REPORTS_DIR
 from app.services.knowledge_service import KnowledgeService
 from app.services.rate_limit import SlidingWindowRateLimiter
@@ -48,6 +49,7 @@ from app.services.workflow_service import WorkflowService
 from app.workflows.graph import build_graph
 from app.mcp_client.client import ToolCallError
 from mcp_server.tools import SupportTools, ToolFailure
+from evaluation.offline import HashingEmbedder, temporary_vectors
 from tests.mcp_helpers import AppBackend, InProcessTools
 
 TASKS_FILE = Path(__file__).parent / "datasets" / "agent_tasks.json"
@@ -126,6 +128,13 @@ class Setup:
 @contextmanager
 def temporary_app() -> Iterator[tuple[dict[str, TestClient], Setup]]:
     """The real app on an empty in-memory database with the sample documents. Gives one client per account."""
+    embedder = HashingEmbedder()
+    with temporary_vectors(embedder) as vectors, _app_with(vectors, embedder) as parts:
+        yield parts
+
+
+@contextmanager
+def _app_with(vectors: VectorRepository, embedder: Embedder) -> Iterator[tuple[dict[str, TestClient], Setup]]:
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     sessions = sessionmaker(bind=engine, autocommit=False, autoflush=False)
@@ -137,7 +146,7 @@ def temporary_app() -> Iterator[tuple[dict[str, TestClient], Setup]]:
             yield db
 
     def service(db: Session = Depends(get_db)) -> WorkflowService:
-        retriever = HybridRetriever(KnowledgeRepository(db), LocalHashingEmbedder(), MemoryCache())
+        retriever = HybridRetriever(KnowledgeRepository(db), vectors, embedder, MemoryCache())
         return WorkflowService(build_graph(setup.provider, retriever, checkpoints, setup.tools), db)
 
     before = dict(app.dependency_overrides)
@@ -150,7 +159,7 @@ def temporary_app() -> Iterator[tuple[dict[str, TestClient], Setup]]:
     )
     try:
         with sessions() as db:
-            knowledge = KnowledgeService(KnowledgeRepository(db))
+            knowledge = KnowledgeService(KnowledgeRepository(db), vectors, embedder)
             for filename, (title, document_type, category) in SAMPLE_DOCUMENTS.items():
                 data = (KNOWLEDGE_BASE_DIR / filename).read_bytes()
                 knowledge.upload(filename, data, title, document_type, category)

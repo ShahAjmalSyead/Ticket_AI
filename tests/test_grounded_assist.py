@@ -6,9 +6,9 @@ from app.core.exceptions import AIProviderError
 from app.integrations.base import AIProvider
 from app.repositories.knowledge_repository import KnowledgeRepository
 from app.repositories.trace_repository import TraceRepository
-from app.services.embeddings import LocalHashingEmbedder
 from app.services.grounded_assist_service import GroundedAssistService
 from app.services.retrieval import HybridRetriever
+from evaluation.offline import HashingEmbedder
 from tests.helpers import ScriptedProvider, draft_json
 
 PAYMENT_TICKET = (
@@ -24,7 +24,7 @@ NO_ANSWER = ("Flights", "Do you give free flights to Paris with every order?")
 
 def make_assist(seeded, provider: AIProvider, pricing=None) -> GroundedAssistService:
     retriever = HybridRetriever(
-        KnowledgeRepository(seeded.db), LocalHashingEmbedder(), seeded.cache, cache_ttl_seconds=300
+        KnowledgeRepository(seeded.db), seeded.vectors, HashingEmbedder(), seeded.cache, cache_ttl_seconds=300
     )
     return GroundedAssistService(
         retriever,

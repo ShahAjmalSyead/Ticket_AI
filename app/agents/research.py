@@ -30,7 +30,7 @@ def make_research_agent(retriever, resolved_tickets=None):
                 score=c.rerank_score,
             ).model_dump()
             for c in result.candidates
-            if c.matched_terms > 0
+            if c.relevant
         ]
         earlier = resolved_tickets.search(query, exclude_ticket_id=state["ticket_id"]) if resolved_tickets else []
         evidence += [

@@ -10,7 +10,6 @@ from app.main import app
 from app.models.trace import EvaluationRun
 from app.repositories.knowledge_repository import KnowledgeRepository
 from app.repositories.trace_repository import EvaluationRepository, TraceRepository
-from app.services.embeddings import LocalHashingEmbedder
 from app.services.evaluation_service import (
     DEFAULT_DATASET,
     REPORTS_DIR,
@@ -25,6 +24,7 @@ from app.services.retrieval import HybridRetriever
 from app.services.sample_knowledge import KNOWLEDGE_BASE_DIR
 from app.services.evaluation_service import RAGEvaluator
 from evaluation.examples import run_examples, to_markdown
+from evaluation.offline import HashingEmbedder
 from tests.helpers import ScriptedProvider, draft_json
 
 
@@ -58,13 +58,13 @@ class ExtractiveProvider(AIProvider):
 
 def make_assist(seeded, provider) -> GroundedAssistService:
     retriever = HybridRetriever(
-        KnowledgeRepository(seeded.db), LocalHashingEmbedder(), seeded.cache, cache_ttl_seconds=300
+        KnowledgeRepository(seeded.db), seeded.vectors, HashingEmbedder(), seeded.cache, cache_ttl_seconds=300
     )
     return GroundedAssistService(retriever, provider, TraceRepository(seeded.db), top_k=4)
 
 
 def make_retriever(seeded) -> HybridRetriever:
-    return HybridRetriever(KnowledgeRepository(seeded.db), LocalHashingEmbedder(), seeded.cache)
+    return HybridRetriever(KnowledgeRepository(seeded.db), seeded.vectors, HashingEmbedder(), seeded.cache)
 
 
 # ---- Dataset and metric functions ----

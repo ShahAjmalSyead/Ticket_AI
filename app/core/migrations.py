@@ -1,6 +1,7 @@
 from sqlalchemy import Engine, inspect, text
 
 from app.core.database import Base
+from app.models.knowledge import text_fingerprint
 from app.models.llm_config import BUILTIN_PROVIDERS, LLMProvider
 
 CONFIGS = "llm_provider_configs"
@@ -49,10 +50,34 @@ def init_database(engine: Engine) -> None:
         },
     )
     _add_columns(engine, "users", {"is_service": "BOOLEAN NOT NULL DEFAULT FALSE"})
-    with engine.begin() as connection:  # create_all makes this index only for a new table
+    _add_columns(
+        engine,
+        "knowledge_documents",
+        {"content_hash": "VARCHAR(64)", "updated_at": "TIMESTAMP WITH TIME ZONE"},
+    )
+    _fill_document_fingerprints(engine)
+    with engine.begin() as connection:  # create_all makes these indexes only for a new table
+        connection.execute(
+            text("CREATE INDEX IF NOT EXISTS ix_knowledge_documents_content_hash ON knowledge_documents (content_hash)")
+        )
         connection.execute(
             text("CREATE INDEX IF NOT EXISTS ix_tickets_assigned_to_id ON tickets (assigned_to_id)")
         )
+
+
+def _fill_document_fingerprints(engine: Engine) -> None:
+    """Older documents have no fingerprint yet. It is made from their saved chunks."""
+    with engine.begin() as connection:
+        missing = connection.scalars(text("SELECT id FROM knowledge_documents WHERE content_hash IS NULL")).all()
+        for document_id in missing:
+            chunks = connection.scalars(
+                text("SELECT content FROM knowledge_chunks WHERE document_id = :id ORDER BY chunk_index"),
+                {"id": document_id},
+            ).all()
+            connection.execute(
+                text("UPDATE knowledge_documents SET content_hash = :hash WHERE id = :id"),
+                {"hash": text_fingerprint(list(chunks)), "id": document_id},
+            )
 
 
 # Ticket statuses added after the first release, with the names the database stores them under.

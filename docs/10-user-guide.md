@@ -129,7 +129,9 @@ Approved and rejected drafts appear under **Review history**. Making a new draft
 
 **To add a document:** choose a PDF, TXT or Markdown file (up to 5 MB), enter a title, choose the type and category, and press **Upload and index**.
 
-**To update a document:** delete the old version and upload the new one.
+**To update a document:** press **Update**, choose a new file, change the details, or both, and press **Save**.
+
+The same text cannot be uploaded twice.
 
 "Chunks" is the number of passages the document was split into. Scanned PDFs without real text cannot be read. Remove outdated policies: if two documents disagree, the AI cannot decide which one is right.
 
@@ -137,7 +139,7 @@ Approved and rejected drafts appear under **Review history**. Making a new draft
 
 ![Search results for "card declined"](images/search.png)
 
-Type a question or key words, choose filters if you like, and press **Search**. The best match is first. Search compares words, so use words that are likely to be in the document.
+Type a question or key words, choose filters if you like, and press **Search**. The best match is first. Search looks for the meaning, so you can ask in your own words. Exact codes and names also work.
 
 ## Evaluation
 

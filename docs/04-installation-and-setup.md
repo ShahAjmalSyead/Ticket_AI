@@ -82,7 +82,9 @@ You do not need to create any tables. The application does that when it starts.
    GEMINI_API_KEY=YOUR_GEMINI_API_KEY
    ```
 
-   You can leave the AI key for later and add it on the **AI providers** page instead.
+   Uploading documents and searching by meaning always use this `GEMINI_API_KEY`. Models for answers can also be added later on the **AI providers** page.
+
+4. If the project is in a synchronised folder such as OneDrive, set `CHROMA_PATH` to a folder outside it, for example `CHROMA_PATH=C:/ai-support-chroma`. Synchronising can damage a database that is in use.
 
 Keep a safe copy of `ENCRYPTION_KEY`. Without it, API keys saved in the application cannot be read again. Never commit `.env`; Git already ignores it. All settings are described in [Configuration](09-configuration.md).
 
@@ -108,13 +110,21 @@ Press **Ctrl + C** to stop the server.
 
 Every start creates missing tables and upgrades older ones. It is safe to repeat and keeps existing data. No migration command exists or is needed. After you download a newer version of the code, restart the server.
 
+**Upgrading from a version without ChromaDB:** stop the server, install the packages again, and run once:
+
+```powershell
+python scripts/migrate_to_chroma.py
+```
+
+It creates new vectors for all documents, saves them in ChromaDB, and checks that every document can be found. Documents and their IDs stay the same, and it is safe to run again. The old vectors stay in the table `knowledge_embeddings`, unused. Once you are satisfied, `--drop-old-vectors` deletes that table.
+
 ## 4.8 Load the sample documents (recommended)
 
 ```powershell
 python scripts/seed_knowledge.py
 ```
 
-This adds the six documents in `knowledge_base/`. Running it again skips the files that are already loaded. It also adds search vectors to any older document that has none.
+This adds the six documents in `knowledge_base/`. Stop the server first, because only one program can use ChromaDB at a time. Running it again skips the files that are already loaded.
 
 Expected output on a new database:
 
@@ -125,13 +135,13 @@ loaded policy_refunds_2023_update.md
 loaded product_guide_payment_methods.md
 loaded resolved_tickets_login_and_app.md
 loaded troubleshooting_payments.md
-Done. 6 document(s) loaded, 0 chunk(s) embedded.
+Done. 6 document(s) loaded.
 ```
 
 ## 4.9 Check that it works
 
 1. Open http://127.0.0.1:8000 and create a ticket on the **New ticket** page.
-2. Open **Search** and search for `card declined`. This needs no AI key.
+2. Open **Search** and search for `The bank refused my Visa`. The first result should be the payments guide, although it uses other words.
 3. Open **AI providers**, add a model and press **Test**.
 4. Open **Grounded replies**, choose the ticket and press **Draft grounded reply**.
 

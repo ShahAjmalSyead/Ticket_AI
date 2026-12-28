@@ -69,7 +69,12 @@ Start with the exact message on screen, then look at the window where the server
 | `No readable text was found in the file` | A scanned PDF, or an empty file | Use a file with real text |
 | `Text files must be saved as UTF-8` | Other text encoding | Save the file again as UTF-8 |
 | `Password-protected PDFs are not supported` | Protected file | Remove the password |
-| Replies are often "Not in knowledge base" | No matching document, or it uses other words | Test on the **Search** page. Add documents that use the customers' words |
+| Replies are often "Not in knowledge base" | No document answers the question | Test on the **Search** page, then add the missing document |
+| `The document was not saved. GEMINI_API_KEY is not set` | Vectors always need this key | Add it to `.env` and restart |
+| `This document is already in the knowledge base` | Another document has the same text | Use **Update** on that document |
+| "Search by meaning is not available right now" | Gemini or ChromaDB did not answer, or there are no vectors yet | Read the server's log. If it says that chunks have no vector, run the script below |
+| `Another program is using the vector database` | The server and a script, or two servers, run at the same time | Stop one of them |
+| `... knowledge chunks have no vector` in the log | Upgrade, a new embedding model, or a deleted ChromaDB folder | Stop the server and run `python scripts/migrate_to_chroma.py` |
 | Replies often need review because sources disagree | Two documents contradict each other | Delete the outdated one. The sample documents contain such a conflict on purpose |
 
 ## Continuous integration
@@ -84,7 +89,7 @@ Start with the exact message on screen, then look at the window where the server
 Not by itself. A person approves the text and sends it into the conversation on the ticket, where the customer reads it. No email is sent.
 
 **Can I use it without an AI provider?**
-Tickets, documents and search work. Analysis, grounded replies and evaluation do not.
+Tickets work. Search works by keywords only. Uploading documents, analysis, grounded replies and evaluation do not.
 
 **How do I log in?**
 Customers use **User Login** and can create their own account. Staff use **Admin / Agent Login**. While there is no administrator, the sign-in page shows a form to create the first one, if you open it on the computer that runs the application. Otherwise use `python scripts/create_staff.py`. The others are made on **Manage accounts**.
@@ -111,4 +116,4 @@ Discounts, taxes and failed calls are not included. See [Cost tracking](06-funct
 Yes. The draft keeps its own copy of the cited passage.
 
 **Do I need Redis?**
-Only if you run several server processes.
+No. It would share the cache and rate limits between server processes, but the application now runs as one process because of ChromaDB.

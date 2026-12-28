@@ -99,7 +99,7 @@ Start the application. This also creates the tables:
 python -m uvicorn app.main:app --reload
 ```
 
-In a second window, with `.venv` activated, load the sample documents:
+Then load the sample documents. Stop the application first (Ctrl + C) and start it again afterwards, because only one program can use the vector database at a time:
 
 ```powershell
 python scripts/seed_knowledge.py
@@ -116,6 +116,7 @@ Run every command in the project folder, with `.venv` activated.
 | Part | How to run it | Address |
 |---|---|---|
 | Database | PostgreSQL runs as a service on your computer. The tables are created when the backend starts | Port 5432 |
+| Vector database | ChromaDB is part of the backend and saves to the folder `CHROMA_PATH`. Nothing to start | - |
 | Backend | `python -m uvicorn app.main:app --reload` | http://127.0.0.1:8000 |
 | Frontend | Nothing extra: the backend serves the pages, and there is no build step | The same |
 | Agent workflow | Part of the backend. Start a run on the **Agent workflow** page, or as in the [API example](#api-example) | The same |
@@ -130,7 +131,9 @@ Copy `.env.example` to `.env`. Never commit `.env`. All settings are in [Configu
 |---|---|---|
 | `DATABASE_URL` | Everything | PostgreSQL connection |
 | `ENCRYPTION_KEY` | Saving AI keys in the app | Encrypts saved keys |
-| `GEMINI_API_KEY`, or another provider's key | AI features | You can also add a provider on the **AI providers** page |
+| `GEMINI_API_KEY` | Uploading documents and searching by meaning | Always needed for these, also when another provider writes the answers |
+| `CHROMA_PATH` | Search | Folder of the vector database. Choose one outside OneDrive or Dropbox |
+| `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` | Only if you use that provider | You can also add a provider on the **AI providers** page |
 | `SECRET_KEY` | Staying signed in after a restart | Signs the sign-in tokens |
 | `MCP_SERVER_TOKEN` | Agent workflow | Secret shared by the app and the tool server |
 | `MCP_SERVICE_EMAIL`, `MCP_SERVICE_PASSWORD` | Agent workflow | The account the tool server signs in with |
@@ -245,7 +248,7 @@ The tests cover the agents, the MCP tools, access control, approvals and recover
 
 | Check | Result in December 2026 |
 |---|---|
-| `pytest` | 725 of 725 tests passed |
+| `pytest` | 760 of 760 tests passed |
 | `python -m evaluation.agents`, with prepared AI answers | 19 of 19 tasks passed, see the [report](evaluation/reports/agents.md) |
 
 How the agents do with a real AI model has not been measured yet. More in [Testing](docs/12-testing.md).

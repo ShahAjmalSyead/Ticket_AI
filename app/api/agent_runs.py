@@ -6,7 +6,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.access import require_staff, require_staff_ticket, require_ticket_access
-from app.api.dependencies import enforce_rate_limit, get_cache_dependency, get_embedder
+from app.api.dependencies import enforce_rate_limit, get_retriever
 from app.api.tickets import get_ai_provider, sse
 from app.core.config import settings
 from app.core.database import get_db
@@ -20,10 +20,7 @@ from app.core.exceptions import (
 from app.integrations.base import AIProvider
 from app.models.user import User
 from app.models.workflow import WorkflowRun
-from app.repositories.knowledge_repository import KnowledgeRepository
 from app.repositories.trace_repository import TraceRepository
-from app.services.cache import CacheBackend
-from app.services.embeddings import Embedder
 from app.services.pricing import load_pricing
 from app.services.resolved_tickets import ResolvedTicketSearch
 from app.services.retrieval import HybridRetriever
@@ -55,13 +52,9 @@ def get_workflow_service(
     request: Request,
     db: Session = Depends(get_db),
     provider: AIProvider = Depends(get_ai_provider),
-    cache: CacheBackend = Depends(get_cache_dependency),
-    embedder: Embedder = Depends(get_embedder),
+    retriever: HybridRetriever = Depends(get_retriever),
     tools: MCPToolClient = Depends(get_tool_client),
 ) -> WorkflowService:
-    retriever = HybridRetriever(
-        KnowledgeRepository(db), embedder, cache, cache_ttl_seconds=settings.cache_ttl_seconds
-    )
     # The address holds either the ticket or one of its runs.
     ticket_id = request.path_params.get("ticket_id")
     if ticket_id is None and (run := db.get(WorkflowRun, request.path_params.get("run_id", ""))):

@@ -18,6 +18,8 @@ flowchart LR
         Flow["Agent workflow and MCP client<br/>app/agents, app/workflows, app/mcp_client"]
     end
     DB[("PostgreSQL")]
+    Chroma[("ChromaDB<br/>vectors, in a folder")]
+    Embed["Gemini embedding model"]
     Redis[("Redis<br/>optional")]
     AI["AI provider<br/>Gemini, OpenAI, Groq,<br/>Anthropic or compatible"]
 
@@ -25,6 +27,8 @@ flowchart LR
     Agent -->|"JSON over HTTP"| API
     API --> Services
     Services --> Repos --> DB
+    Repos --> Chroma
+    Services -->|"passages and questions"| Embed
     Services --> Clients -->|"HTTPS"| AI
     Services --> Flow --> Clients
     Flow -->|"approved changes"| MCP["MCP tool server<br/>mcp_server"]
@@ -47,11 +51,11 @@ The backend has layers. Each layer only uses the ones below it.
 | Workflows | `app/workflows` | The graph that connects the agents, their shared state and the checkpoints |
 | MCP client | `app/mcp_client` | Calls the MCP tool server |
 | Integrations | `app/integrations` | Talk to AI providers, with retries and a backup |
-| Core | `app/core` | Settings, database connection, table upgrades, encryption, error types |
+| Core | `app/core` | Settings, database and ChromaDB connection, table upgrades, encryption, error types |
 
 FastAPI's dependency system connects the layers. Each request gets its own database session, which is closed afterwards. Tests use the same system to replace the AI provider with a fake one.
 
-At startup, `init_database` in `app/core/migrations.py` creates missing tables and upgrades older ones.
+At startup, `init_database` in `app/core/migrations.py` creates missing tables and upgrades older ones. The application then opens ChromaDB and logs a warning if passages have no vector. When it stops, it closes ChromaDB.
 
 ## Frontend architecture
 
@@ -64,9 +68,39 @@ The frontend is plain HTML, CSS and JavaScript modules. There is no framework an
 
 ## Database architecture
 
-PostgreSQL stores everything: tickets, reply drafts, documents and their search vectors, AI provider settings, model prices, traces and evaluation runs. The tables are described in [Database documentation](08-database-documentation.md).
+There are two databases, each with its own job:
 
-Search vectors are stored as JSON and compared in Python, so no vector database or PostgreSQL extension is needed.
+| Database | Stores |
+|---|---|
+| PostgreSQL | All application data: users, tickets, reply drafts, documents and the text of their passages, AI provider settings, model prices, traces and evaluation runs |
+| ChromaDB | One vector for each passage, with its text and details, for search by meaning |
+
+ChromaDB runs inside the application and saves to the folder `CHROMA_PATH`. It can always be rebuilt from PostgreSQL. Both are described in [Database documentation](08-database-documentation.md).
+
+## The RAG pipeline
+
+RAG means that the AI answers from your own documents, which are searched first.
+
+```mermaid
+flowchart TB
+    subgraph Upload
+        F["PDF, TXT or Markdown"] --> X["Read the text"] --> C["Split into passages"]
+        C --> E1["Gemini: a vector for each passage"]
+        C --> P[("PostgreSQL<br/>document and passages")]
+        E1 --> V[("ChromaDB<br/>vectors and details")]
+    end
+    subgraph Question
+        Q["Question"] --> E2["Gemini: a vector for the question"] --> S["ChromaDB: closest in meaning"]
+        Q --> K["BM25: shared words"]
+        S --> M["Add both strengths, remove repeats"]
+        K --> M
+        M --> G["Keep passages that are related"] --> L["The AI answers from them"]
+    end
+    V -.-> S
+    P -.-> K
+```
+
+The chatbot, the ticket analysis, the grounded replies, the agent workflow and the Search page all use this same search. The steps are explained in [6.6](06-functional-documentation.md#how-search-works).
 
 ## How the parts communicate
 
@@ -136,6 +170,7 @@ A verified (`answered`) reply also escalates the ticket if the AI asks for a per
 
 | Service | Needed? | Used for | Connected through |
 |---|---|---|---|
+| Gemini embedding model | Needed for uploads and search by meaning | Vectors of passages and questions | `google-genai` SDK |
 | Google Gemini | One AI provider is needed for the AI features | Analysis and replies | `google-genai` SDK |
 | OpenAI | Alternative | The same | REST API through `httpx` |
 | Groq | Alternative | The same | OpenAI-format REST API at `https://api.groq.com/openai/v1` |
@@ -144,7 +179,9 @@ A verified (`answered`) reply also escalates the ticket if the AI asks for a per
 | Redis | Optional | Sharing the search cache and rate limits between server processes | `redis` client |
 | GitHub Actions | Development only | Runs the tests on each push, then asks Gemini to read the result | `.github/workflows/ci.yml` |
 
-Ticket management, documents and search work without any AI provider.
+Ticket management works without any AI provider. Uploading documents needs Gemini. Without Gemini, search still works, but only by shared words.
+
+**Data sent to Gemini for search:** the text and title of every uploaded document, and every search question. This is so with any AI provider. On Google's free tier, Google may use this text to improve its products, so use a paid key for private documents.
 
 **Data sent to the AI provider:** the ticket's subject and description, passages from company documents and, when the AI uses the `lookup_ticket` tool, another ticket's subject, status, category, priority and summary. The customer's name and email fields are not sent. Personal details typed into the subject or description are sent.
 
@@ -152,8 +189,10 @@ Ticket management, documents and search work without any AI provider.
 
 | Choice | Reason | Trade-off |
 |---|---|---|
-| Local embeddings (`LocalHashingEmbedder`) | Free, offline, no extra API key | Matches words, not meaning, so it misses some paraphrases |
-| Vectors in PostgreSQL as JSON | Nothing extra to install | Every search reads every matching chunk. Meant for a small knowledge base |
+| Gemini embeddings | Finds passages by meaning, also when no word is the same | Needs a key and the internet, takes about half a second, and sends the text to Google |
+| ChromaDB inside the application | A real vector database with nothing extra to install or run | Only one process can use it at a time, so one server process |
+| Meaning and words together | Meaning finds reworded questions, words find exact codes and names. Search survives a Gemini outage | BM25 still reads every passage from PostgreSQL. Meant for a small knowledge base |
+| Strengths are added, not places in the lists | With places, one ordinary shared word could beat the right passage | The scale belongs to the embedding model, so `EMBEDDING_MIN_SIMILARITY` must be measured again for another model |
 | Plain Python for analysis and replies, LangGraph only for the agent workflow | Simple steps stay easy to follow. The workflow needs saved progress and a pause for approval, which LangGraph offers | Two styles in one project |
 | Traces in the project's own database | Data stays in-house, no extra account | No ready-made monitoring tool |
 | Word-overlap quality scores | Free and repeatable | A correct paraphrase can score low |

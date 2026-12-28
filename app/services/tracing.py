@@ -153,6 +153,7 @@ class Trace:
                 query_fingerprint=fingerprint(query),
                 rewritten_query_terms=len(result.rewritten_query.split()),
                 cache_hit=result.cache_hit,
+                semantic=result.semantic,
                 chunks_searched=result.chunks_searched,
                 candidates=len(result.candidates),
                 index_version=result.index_version,

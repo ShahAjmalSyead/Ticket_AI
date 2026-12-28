@@ -70,12 +70,12 @@ Creates the FastAPI application. It runs the table setup at startup, turns unexp
 | `approvals.py` | Decide on the plan of a run | Workflow service |
 | `mcp.py` | The tool list and the health of the MCP server | `mcp_client/client.py` |
 | `replies.py` | List, approve and reject drafts | Reply review service |
-| `knowledge.py` | Upload, list, delete and search documents | Knowledge service, retriever |
+| `knowledge.py` | Upload, list, update, delete and search documents | Knowledge service, retriever |
 | `llm_config.py` | AI providers and saved models | LLM config service |
 | `pricing.py` | Model prices and cost predictions | Pricing repository, `services/pricing.py` |
 | `observability.py` | Traces, metrics and prompt versions | Trace repository, metrics service |
 | `evaluations.py` | Run and list evaluations | Evaluation service |
-| `dependencies.py` | Shared cache, embedder and rate limiter | `cache.py`, `embeddings.py`, `rate_limit.py` |
+| `dependencies.py` | Shared cache, embedder, vector store, retriever and rate limiter | `cache.py`, `gemini_embedder.py`, `vector_repository.py`, `retrieval.py`, `rate_limit.py` |
 
 ## `app/agents/`, `app/workflows/` and `app/mcp_client/`: the agent workflow
 
@@ -126,8 +126,8 @@ Creates the FastAPI application. It runs the table setup at startup, turns unexp
 | `reply_review_service.py` | Saves drafts, records approvals and rejections |
 | `knowledge_service.py` | Upload pipeline: read, split, embed, save |
 | `text_extraction.py`, `chunking.py` | Read text from files, split it into passages |
-| `embeddings.py`, `text_processing.py` | Search vectors, and splitting text into words |
-| `retrieval.py` | Combined keyword and vector search with reranking |
+| `embeddings.py`, `text_processing.py` | What an embedder must offer, and splitting text into words. The Gemini embedder is `app/integrations/gemini_embedder.py` |
+| `retrieval.py` | Combined search by meaning and by keywords |
 | `sample_knowledge.py` | Titles and types of the sample documents |
 | `llm_config_service.py` | Rules for providers, models and keys |
 | `evaluation_service.py`, `text_metrics.py` | Evaluation runs and quality scores |
@@ -191,7 +191,11 @@ Creates the FastAPI application. It runs the table setup at startup, turns unexp
 | `evaluation/datasets/example_answers.json` | Hand-written answers used by the examples command |
 | `evaluation/run_evaluation.py`, `examples.py` | Commands, see [Testing](12-testing.md#evaluating-answer-quality) |
 | `evaluation/reports/` | Saved reports |
+| `evaluation/datasets/semantic_eval.json` | 21 questions in other words than the documents, to measure search by meaning |
+| `evaluation/compare_retrieval.py` | Compares the old and the new search |
+| `evaluation/offline.py` | Vectors without the internet, only for tests and prepared answers |
 | `scripts/seed_knowledge.py` | Loads the sample documents |
+| `scripts/migrate_to_chroma.py` | Makes ChromaDB match PostgreSQL, and checks it |
 | `scripts/ai_test_check.py` | Used in CI: asks Gemini to read the test output |
 | `scripts/ai_review.py` | Asks Gemini to review a code change. The current CI workflow does not use it |
 | `tests/` | Automated tests, see [Testing](12-testing.md) |

@@ -10,10 +10,6 @@ from app.services.retrieval import Candidate, HybridRetriever
 from app.services.text_metrics import coverage, faithfulness, source_marks, support_problems
 from app.services.tracing import Trace
 
-# A passage counts as a source only if it contains enough of the ticket's key words:
-# at least MIN_SOURCE_COVERAGE of them, and at least MIN_MATCHED_TERMS (or all of them, for short questions).
-MIN_SOURCE_COVERAGE = 0.2
-MIN_MATCHED_TERMS = 2
 # If the model's reply is not valid JSON, ask once more before giving up.
 MAX_OUTPUT_ATTEMPTS = 2
 MAX_SOURCE_CHARS = 1200
@@ -33,7 +29,7 @@ class GroundedAssistService:
     """Drafts a support reply from retrieved knowledge, and only marks it as verified when it passes every check.
 
     Checks, in order:
-      1. Retrieval: no passage shares enough key words with the ticket -> insufficient_evidence, no draft.
+      1. Retrieval: no passage is close enough to the ticket, in meaning or in words -> insufficient_evidence, no draft.
       2. Output: the model reply must match the schema (retried once). Otherwise -> needs_review.
       3. Citations: the reply must cite at least one source it was given. Invented numbers are dropped and flagged.
       4. Support: figures in the reply must be in a cited source or the ticket, and most of its words must
@@ -117,12 +113,7 @@ class GroundedAssistService:
             self.retriever, query, top_k=self.top_k, category=category, document_type=document_type
         )
 
-        needed_terms = min(MIN_MATCHED_TERMS, len(result.key_terms))
-        sources = [
-            c
-            for c in result.candidates
-            if c.coverage >= MIN_SOURCE_COVERAGE and c.matched_terms >= needed_terms
-        ]
+        sources = [c for c in result.candidates if c.relevant]
         for candidate, passage in zip(result.candidates, passages):
             passage["shown_to_model"] = candidate in sources
         has_evidence = bool(sources)
@@ -154,6 +145,7 @@ class GroundedAssistService:
         retrieval_info = {
             "rewritten_query": result.rewritten_query,
             "cache_hit": result.cache_hit,
+            "semantic": result.semantic,
             "candidates": len(result.candidates),
             "sources_shown_to_model": len(prompt_sources),
             "index_version": result.index_version,
@@ -187,7 +179,7 @@ class GroundedAssistService:
             if has_evidence:
                 reasons.append("The knowledge base does not answer this ticket.")
             else:
-                reasons.append("No knowledge base passage has enough of the ticket's key words to answer it.")
+                reasons.append("No knowledge base passage is close enough to this ticket to answer it.")
             suggested = NO_EVIDENCE_REPLY
             confidence = "low"
             cited: list[int] = []

@@ -72,11 +72,12 @@ Keys in `.env` are plain text, so protect that file.
 |---|---|
 | Customer name and email fields | Stored in the database. Not sent to the AI provider |
 | Subject and description | Stored, and **sent to the AI provider**, including anything personal typed into them |
+| Uploaded documents and search questions | Stored in PostgreSQL and in the ChromaDB folder, and **sent to Gemini** to make the vectors, with any AI provider. On the free tier, Google may use them to improve its products |
 | Resolved tickets | The problem and support's answer can be **sent to the AI provider** as evidence for another ticket, without the customer's name, email and long numbers |
 | Traces | Hold numbers, names of models and documents, and IDs. No customer text |
 | Search cache | Holds company passages. The question is only part of a hash |
 
-Customer data in the database is not encrypted by the application. How the AI provider stores what it receives depends on its terms, which you should check.
+Customer data in the database is not encrypted by the application, and neither are the document texts in the ChromaDB folder. Give only the user that runs the server access to that folder. How the AI provider stores what it receives depends on its terms, which you should check.
 
 ## Safety of AI replies
 

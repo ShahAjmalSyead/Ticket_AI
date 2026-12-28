@@ -7,8 +7,8 @@ There are two kinds of checks: **automated tests** show that the code works, and
 ## Automated tests
 
 - **Framework:** pytest, with FastAPI's test client.
-- **Size:** 725 tests in 35 files. All pass.
-- **No setup needed:** tests use an in-memory SQLite database, fake AI providers and `fakeredis`. They never touch your database and make no paid AI calls.
+- **Size:** 760 tests in 36 files. All pass.
+- **No setup needed:** tests use an in-memory SQLite database, fake AI providers and `fakeredis`. ChromaDB is the real one, in a temporary folder, with vectors made without the internet. They never touch your database or vectors, and make no paid AI calls.
 - **Blocked by design:** during tests every connection to the internet is refused, and the token of your real tool server is removed (`tests/conftest.py`). Tests that need an MCP server start their own one on a free port.
 
 ### Run the tests
@@ -28,6 +28,7 @@ There are two kinds of checks: **automated tests** show that the code works, and
 | Unit | Splitting and reading documents | `test_chunking.py`, `test_text_extraction.py` |
 | Unit | Encryption | `test_encryption.py` |
 | Unit | Search | `test_retrieval.py` |
+| Integration | ChromaDB, Gemini embeddings with a fake connection, search by meaning, updates, repairs, restart | `test_vector_search.py` |
 | Unit | AI clients with fake connections | `test_gemini_client.py`, `test_openai_client.py`, `test_anthropic_client.py`, `test_provider_factory.py` |
 | Unit | AI conversation and tools | `test_llm_service.py`, `test_support_tools.py` |
 | Integration | Grounded replies with the real search | `test_grounded_assist.py` |
@@ -101,8 +102,9 @@ The evaluation asks 15 questions about the [sample documents](04-installation-an
 |---|---|---|
 | `python -m evaluation.run_evaluation` | Runs all questions with your AI provider, stores the run, and writes `evaluation/reports/latest.md` and `latest.json` | At least one per question. **May cost money** |
 | `python -m evaluation.examples` | Shows what good and bad results look like, using prepared answers. Writes `evaluation/reports/examples.md` | None |
+| `python -m evaluation.compare_retrieval` | Compares the old search, keywords alone, ChromaDB alone and the current search on the same questions. Writes `evaluation/reports/retrieval_comparison.md` | None for answers, a few small ones for vectors |
 
-The first can also be started on the **Evaluation** page, or with `POST /api/evaluations/run`. Those store the run but write no report files.
+The server must be stopped for the first command, because only one program can use ChromaDB at a time. The others may run beside it. The first can also be started on the **Evaluation** page, or with `POST /api/evaluations/run`. Those store the run but write no report files.
 
 The page shows the average of all stored runs. Every question of every run counts once, and questions where the AI failed are left out of the answer scores. A run made without the sample documents lowers the average too.
 

@@ -1,0 +1,27 @@
+{
+  "name": "semantic_eval_v1",
+  "description": "Questions that mean the same as a passage of the sample knowledge base but use other words, and questions it cannot answer. expected_text is text of the passage that should be found. An empty expected_text means nothing relevant exists.",
+  "cases": [
+    {"id": "locked-out", "question": "I can't remember my secret login word and I'm locked out.", "expected_source": "faq_orders_and_accounts.md", "expected_text": "How do I reset my password"},
+    {"id": "new-mailbox", "question": "I got a new mailbox and want you to write to me there instead.", "expected_source": "faq_orders_and_accounts.md", "expected_text": "How do I change the email address"},
+    {"id": "colleagues", "question": "Could my colleagues work in the same workspace as me?", "expected_source": "faq_orders_and_accounts.md", "expected_text": "more than one user on one account"},
+    {"id": "where-package", "question": "Where is my package right now?", "expected_source": "faq_orders_and_accounts.md", "expected_text": "How do I track my order"},
+    {"id": "bank-refused", "question": "The bank refused my Visa at checkout.", "expected_source": "troubleshooting_payments.md", "expected_text": "Payment fails with \"card declined\""},
+    {"id": "billed-two-times", "question": "You took the money from me two times for a single purchase.", "expected_source": "troubleshooting_payments.md", "expected_text": "charged twice for one order"},
+    {"id": "coupon", "question": "The coupon I got by mail is rejected at the till.", "expected_source": "troubleshooting_payments.md", "expected_text": "Discount code does not work"},
+    {"id": "money-back-wait", "question": "When will I see the money back in my bank?", "expected_source": "policy_refunds_and_cancellations.md", "expected_text": "Refunds take 5 to 10 business days"},
+    {"id": "changed-mind", "question": "I changed my mind and don't want this purchase before it leaves your warehouse.", "expected_source": "policy_refunds_and_cancellations.md", "expected_text": "cancelled free of charge until they are packed"},
+    {"id": "arrived-smashed", "question": "The vase arrived smashed to pieces.", "expected_source": "policy_refunds_and_cancellations.md", "expected_text": "photo of the damaged item"},
+    {"id": "new-plastic", "question": "My plastic ran out last month, how do I put in the replacement?", "expected_source": "product_guide_payment_methods.md", "expected_text": "Updating a card that has expired"},
+    {"id": "dogecoin", "question": "Can I pay with Dogecoin?", "expected_source": "product_guide_payment_methods.md", "expected_text": "We do not accept cryptocurrency"},
+    {"id": "phone-quits", "question": "The program on my phone quits by itself right after logging on.", "expected_source": "resolved_tickets_login_and_app.md", "expected_text": "App closes when the customer signs in"},
+    {"id": "no-sms", "question": "The SMS with the security number never arrives.", "expected_source": "resolved_tickets_login_and_app.md", "expected_text": "Two-factor code is never received"},
+    {"id": "empty-screen", "question": "My home screen is totally empty after logging in.", "expected_source": "resolved_tickets_login_and_app.md", "expected_text": "Dashboard shows no data"},
+    {"id": "no-weather", "question": "What will the weather be like in Oslo tomorrow?", "expected_source": "", "expected_text": ""},
+    {"id": "no-recipe", "question": "Give me a recipe for banana bread.", "expected_source": "", "expected_text": ""},
+    {"id": "no-jobs", "question": "Do you have any open positions for software engineers?", "expected_source": "", "expected_text": ""},
+    {"id": "no-stock", "question": "Which company shares should I buy this year?", "expected_source": "", "expected_text": ""},
+    {"id": "no-football", "question": "Who won the football world cup in 1998?", "expected_source": "", "expected_text": ""},
+    {"id": "no-gift-wrap", "question": "Can you wrap my order as a birthday gift?", "expected_source": "", "expected_text": ""}
+  ]
+}

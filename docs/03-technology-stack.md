@@ -33,6 +33,7 @@ A current browser is needed. The scripts use modules, `fetch` streams and `TextD
 | Technology | Version | Use in the project |
 |---|---|---|
 | PostgreSQL | 18 (18.6 client tools installed) | Main database. The project does not state a minimum version |
+| ChromaDB | 1.5.9 | Vector database, inside the application, saved in a folder |
 | SQLAlchemy | 2.1.10 | Tables and queries |
 | psycopg | 3.3.10 | PostgreSQL driver |
 | SQLite | Included with Python | Automated tests only, in memory |
@@ -49,8 +50,8 @@ A current browser is needed. The scripts use modules, `fetch` streams and `TextD
 | LangGraph | 1.3.6 | Agent workflow: steps, routing, pause and resume |
 | langgraph-checkpoint-postgres | 3.3.0 | Saves the workflow's progress in PostgreSQL |
 | MCP Python SDK (`mcp`) | 1.30.0 | The tool server and its client |
-| Local hashing embedder | Own code, 512 dimensions | Search vectors. Runs offline |
-| BM25 and rank fusion | Own code | Keyword search and combining results |
+| Gemini embeddings | `gemini-embedding-2`, 768 numbers per vector | Search by meaning |
+| BM25 | Own code | Keyword search, and combining it with the search by meaning |
 
 Providers change their models over time. Check the provider's documentation before relying on a default.
 

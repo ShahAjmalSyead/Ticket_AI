@@ -1,3 +1,4 @@
+import logging
 import mimetypes
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -24,8 +25,10 @@ from app.api.tickets import router as tickets_router
 from app.api.mcp import router as mcp_router
 from app.api.messages import router as messages_router
 from app.api.notes import router as notes_router
-from app.core.database import engine
-from app.core.exceptions import RateLimitExceededError
+from app.api.dependencies import get_vectors
+from app.core.chroma import chroma
+from app.core.database import SessionLocal, engine
+from app.core.exceptions import RateLimitExceededError, VectorStoreError
 from app.core.migrations import init_database
 from app.models import activity as _activity_model  # noqa: F401  (registers ticket messages and history)
 from app.models import knowledge as _knowledge_model  # noqa: F401  (registers knowledge tables)
@@ -37,7 +40,10 @@ from app.models import user as _user_model  # noqa: F401  (registers the users t
 from app.models import workflow as _workflow_model  # noqa: F401  (registers the workflow runs table)
 from app.models import note as _note_model  # noqa: F401  (registers the internal notes table)
 from app.models import trace as _trace_model  # noqa: F401  (registers trace and evaluation tables)
+from app.repositories.knowledge_repository import KnowledgeRepository
 from app.workflows.checkpoints import get_checkpointer
+
+logger = logging.getLogger(__name__)
 
 # The web page lives in the project's "frontend" folder, next to "app".
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
@@ -52,7 +58,23 @@ async def lifespan(app: FastAPI):
     # Create the workflow's checkpoint tables now, not on the first request. PostgreSQL builds their
     # indexes only after every open transaction ends, so a request that did this would wait for itself.
     get_checkpointer()
+    check_vectors()
     yield
+    chroma.close()
+
+
+def check_vectors() -> None:
+    """Open ChromaDB now, and say when it does not match the documents. The app also starts without it."""
+    try:
+        with SessionLocal() as db:
+            missing = KnowledgeRepository(db).chunk_ids() - get_vectors().stored().keys()
+    except VectorStoreError as exc:
+        logger.warning("Searches use only keywords: %s", exc)
+        return
+    if missing:
+        logger.warning(
+            "%d knowledge chunks have no vector. Stop the app and run: python scripts/migrate_to_chroma.py", len(missing)
+        )
 
 
 app = FastAPI(

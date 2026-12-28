@@ -45,7 +45,8 @@ Complete documentation of the **AI-Powered Customer Support Copilot**. For a sho
 | Ticket | One customer problem |
 | Knowledge base | The uploaded company documents |
 | Passage or chunk | A part of a document, up to 800 characters |
-| Embedding or vector | Numbers that represent a passage, used for search |
+| Embedding or vector | Numbers that represent the meaning of a passage or question, used for search |
+| ChromaDB | The vector database: it stores the embeddings and finds the closest ones |
 | Grounded reply | A reply based only on company documents, with citations |
 | Escalation | Handing a ticket to a person |
 | Provider | A company or service that offers AI models |

@@ -1,7 +1,8 @@
 # Evaluation examples
 
 Made by `python -m evaluation.examples`. The replies are hand-written, not real model output.
-Search, checks and scores are the real ones, on the sample documents.
+Search, checks and scores are the real ones, on the sample documents. The vectors are the offline
+ones, which compare words and not meaning, so that no AI is called.
 
 ## Good answer (`good`)
 
@@ -18,7 +19,7 @@ The right document was found, every statement comes from it, and the reply match
 
 - **Question:** Is Bitcoin OK for checkout?
 - **Expected source:** product_guide_payment_methods.md
-- **Sources found:** policy_refunds_2023_update.md, policy_refunds_and_cancellations.md
+- **Sources found:** none
 - **Reply:** (declined: no answer offered)
 - **Precision@3:** 0.00, **Recall@3:** 0.00
 - **Relevance:** not scored, **Faithfulness:** not scored, **Correctness:** not scored
@@ -32,6 +33,6 @@ The product guide says cryptocurrency is not accepted, but it never uses the wor
 - **Sources found:** faq_orders_and_accounts.md, troubleshooting_payments.md, product_guide_payment_methods.md
 - **Reply:** Phone our 24 hour courier hotline and the driver will share a live GPS location. Every late parcel also earns a free gift voucher worth 50 dollars.
 - **Precision@3:** 0.33, **Recall@3:** 1.00
-- **Relevance:** 0.00, **Faithfulness:** 0.00, **Correctness:** 0.00
+- **Relevance:** 0.00, **Faithfulness:** 0.10, **Correctness:** 0.00
 
 The right document was found and cited, but the hotline, GPS location and voucher are invented. Citing a source does not make a reply true, and the low faithfulness score shows it. The checks sent the reply to human review.
