@@ -2,6 +2,7 @@
 
 import logging
 import uuid
+from collections import Counter
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -64,6 +65,16 @@ def _pending_proposals(state) -> list[dict]:
             if isinstance(pause.value, dict) and "proposed_actions" in pause.value:
                 return pause.value["proposed_actions"]
     return []
+
+
+def _stats(events: list[dict], approvals: list[dict]) -> dict:
+    """The numbers the dashboard shows about a run."""
+    calls = [e for e in events if "attempt" in e]
+    return {
+        "tool_calls": len(calls),
+        "failed_tool_calls": sum(e["event"] != "applied" for e in calls),
+        "decisions": dict(Counter(a["decision"] for a in approvals)),
+    }
 
 
 def _task_plan(run: dict) -> list[dict]:
@@ -257,7 +268,8 @@ class WorkflowService:
         # A finished run ended at its last log line, whenever somebody looks at it.
         events = values.get("events", [])
         finished_at = datetime.fromisoformat(events[-1]["at"]) if status in FINAL_STATUSES and events else None
-        self._update_status(run, status, values.get("stop_reason"), finished_at)
+        stats = _stats(events, values.get("approvals", []))
+        self._update_status(run, status, values.get("stop_reason"), finished_at, stats)
         if status == "running" and (reserved_by_me or not run.is_busy):
             status = INTERRUPTED
 
@@ -373,9 +385,16 @@ class WorkflowService:
         self.db.commit()
 
     def _update_status(
-        self, run: WorkflowRun, status: str, stop_reason: str | None, finished_at: datetime | None
+        self,
+        run: WorkflowRun,
+        status: str,
+        stop_reason: str | None,
+        finished_at: datetime | None,
+        stats: dict,
     ) -> None:
-        if run.status != status or run.stop_reason != stop_reason or (run.finished_at is None) != (finished_at is None):
+        saved = (run.status, run.stop_reason, run.finished_at is None, run.stats)
+        if saved != (status, stop_reason, finished_at is None, stats):
+            run.stats = stats
             run.status = status
             run.stop_reason = stop_reason
             run.finished_at = finished_at

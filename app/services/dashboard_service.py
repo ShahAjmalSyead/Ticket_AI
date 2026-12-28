@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.models.activity import TicketMessage
 from app.models.ticket import FINISHED_STATUSES, Ticket, TicketStatus
 from app.models.user import Role, User
+from app.models.workflow import WorkflowRun
 from app.repositories.activity_repository import ActivityRepository
 
 DAYS = 14
@@ -57,6 +58,7 @@ class DashboardService:
             "by_priority": self._count(r.priority for r in rows),
             "by_category": self._count(r.category for r in rows),
             "created_per_day": [{"day": day.isoformat(), "count": created[day]} for day in days],
+            "workflows": self._workflows(),
             "agents": [self.agent(agent) for agent in self._agents()],
             "recent_activity": [
                 {
@@ -68,6 +70,26 @@ class DashboardService:
                 }
                 for e in ActivityRepository(self.db).recent_events(RECENT_EVENTS)
             ],
+        }
+
+    def _workflows(self) -> dict:
+        """How the AI agents did over all runs. Runs from before the counts were saved have no tool calls."""
+        runs = self.db.query(WorkflowRun).all()
+        statuses = Counter(r.current_status for r in runs)
+        stats = [r.stats or {} for r in runs]
+        decisions = sum((Counter(s.get("decisions", {})) for s in stats), Counter())
+        tool_calls = sum(s.get("tool_calls", 0) for s in stats)
+        failed_calls = sum(s.get("failed_tool_calls", 0) for s in stats)
+        return {
+            "total": len(runs),
+            "waiting": statuses["awaiting_approval"],
+            "by_status": [{"label": name, "count": n} for name, n in statuses.most_common()],
+            "average_hours": _average_hours([(r.created_at, r.finished_at) for r in runs if r.finished_at]),
+            "approved": decisions["approve"],
+            "rejected": decisions["reject"],
+            "changes_requested": decisions["request_changes"],
+            "tool_calls": tool_calls,
+            "tool_success_rate": round(1 - failed_calls / tool_calls, 4) if tool_calls else None,
         }
 
     def agent(self, agent: User) -> dict:

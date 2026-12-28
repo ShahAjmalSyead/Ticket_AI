@@ -45,6 +45,7 @@ def init_database(engine: Engine) -> None:
             "finished_at": "TIMESTAMP WITH TIME ZONE",
             "busy_until": "TIMESTAMP WITH TIME ZONE",
             "recovery_log": "JSON",
+            "stats": "JSON",
         },
     )
     _add_columns(engine, "users", {"is_service": "BOOLEAN NOT NULL DEFAULT FALSE"})

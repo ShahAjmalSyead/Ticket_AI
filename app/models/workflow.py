@@ -28,6 +28,9 @@ class WorkflowRun(Base):
     # Log lines about the run itself (interrupted, continued). The agents' own lines are in the checkpoints.
     recovery_log: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
+    # Counts for the dashboard, copied from the run's log so it does not have to read every checkpoint.
+    stats: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
     @property
     def is_busy(self) -> bool:
         if self.busy_until is None:

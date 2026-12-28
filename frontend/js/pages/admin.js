@@ -1,15 +1,18 @@
 import {
-  $, ADMIN_API, FINISHED, TICKETS_API, agentOptions, badge, canTakeTickets, clearMessage, dateTime, esc, hours,
-  request, showMessage, statusBadge, tiles, whileBusy,
+  $, ADMIN_API, FINISHED, METRICS_API, RUN_STATUS, TICKETS_API, agentOptions, badge, canTakeTickets, clearMessage, cost,
+  count, dateTime, esc, hours, percent, request, seconds, showMessage, statusBadge, tiles, whileBusy,
 } from "../common.js";
 
 async function load() {
   clearMessage("page-message");
   try {
-    const [data, tickets, accounts] = await Promise.all([
+    const [data, tickets, accounts, llm] = await Promise.all([
       request("GET", `${ADMIN_API}/dashboard`), request("GET", TICKETS_API), request("GET", `${ADMIN_API}/users`),
+      request("GET", METRICS_API),
     ]);
     render(data);
+    renderWorkflows(data.workflows);
+    renderUsage(llm);
     renderAccounts(accounts);
     const agents = accounts.filter(canTakeTickets);
     renderUnassigned(tickets.filter(t => !t.assigned_to_id && !FINISHED.includes(t.status)), agents);
@@ -19,14 +22,14 @@ async function load() {
 }
 
 // One bar per row. The number is always written out, so the bar length is never the only way to read it.
-function bars(items) {
+function bars(items, empty = "No tickets yet.") {
   const largest = Math.max(1, ...items.map(i => i.count));
   return items.map(({ label, count }) => `
     <div class="chart-row" title="${esc(label)}: ${count}">
       <span>${esc(label)}</span>
       <div class="chart-track">${count ? `<div class="chart-bar" style="width:${(count / largest) * 100}%"></div>` : ""}</div>
       <strong>${count}</strong>
-    </div>`).join("") || `<p class="muted">No tickets yet.</p>`;
+    </div>`).join("") || `<p class="muted">${esc(empty)}</p>`;
 }
 
 function dayChart(days) {
@@ -70,6 +73,33 @@ function render(d) {
     <li><a href="index.html?ticket=${e.ticket_id}">Ticket #${e.ticket_id}</a>: ${esc(e.detail)}
       <span class="muted">${e.actor_name ? `by ${esc(e.actor_name)}` : ""} · ${esc(dateTime(e.created_at))}</span></li>`).join("") ||
     `<li class="muted">No activity recorded yet.</li>`;
+}
+
+function renderWorkflows(w) {
+  $("workflow-totals").innerHTML = tiles([
+    ["All runs", w.total],
+    ["Waiting for a decision", w.waiting],
+    ["Plans approved", w.approved],
+    ["Plans rejected", w.rejected],
+    ["Changes requested", w.changes_requested],
+    ["Average time to finish", hours(w.average_hours)],
+    ["Tool calls", w.tool_calls],
+    ["Tool calls that worked", percent(w.tool_success_rate)],
+  ]);
+  $("workflow-status").innerHTML = bars(
+    w.by_status.map(s => ({ label: RUN_STATUS[s.label]?.[0] || s.label, count: s.count })), "No runs yet.");
+}
+
+function renderUsage(m) {
+  $("llm-totals").innerHTML = tiles([
+    ["AI requests", count(m.requests)],
+    ["Failed requests", percent(m.error_rate)],
+    ["Average time", seconds(m.average_latency_ms)],
+    ["Slowest 5% take over", seconds(m.p95_latency_ms)],
+    ["Tokens in", count(m.input_tokens)],
+    ["Tokens out", count(m.output_tokens)],
+    ["Estimated cost", m.requests ? cost(m.estimated_cost) : null],
+  ]);
 }
 
 function renderAccounts(accounts) {

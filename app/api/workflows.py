@@ -1,7 +1,7 @@
 import logging
 from collections.abc import Callable
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
@@ -26,11 +26,14 @@ from app.integrations.base import AIProvider
 from app.models.user import User
 from app.models.workflow import WorkflowRun
 from app.repositories.knowledge_repository import KnowledgeRepository
+from app.repositories.trace_repository import TraceRepository
 from app.schemas.workflow import ApprovalDecision, ApprovalResponse, WorkflowDecisionRequest
 from app.services.cache import CacheBackend
 from app.services.embeddings import Embedder
+from app.services.pricing import load_pricing
 from app.services.resolved_tickets import ResolvedTicketSearch
 from app.services.retrieval import HybridRetriever
+from app.services.tracing import TracedProvider
 from app.services.workflow_service import WorkflowService
 from app.workflows.checkpoints import get_checkpointer
 from app.workflows.graph import build_graph
@@ -55,6 +58,7 @@ def get_tool_client() -> MCPToolClient:
 
 
 def get_workflow_service(
+    request: Request,
     db: Session = Depends(get_db),
     provider: AIProvider = Depends(get_ai_provider),
     cache: CacheBackend = Depends(get_cache_dependency),
@@ -64,6 +68,12 @@ def get_workflow_service(
     retriever = HybridRetriever(
         KnowledgeRepository(db), embedder, cache, cache_ttl_seconds=settings.cache_ttl_seconds
     )
+    # The address holds either the ticket or one of its runs.
+    ticket_id = request.path_params.get("ticket_id")
+    if ticket_id is None and (run := db.get(WorkflowRun, request.path_params.get("run_id", ""))):
+        ticket_id = run.ticket_id
+    pricing = load_pricing(db, settings.llm_pricing_json)
+    provider = TracedProvider(provider, TraceRepository(db), "workflow", ticket_id and int(ticket_id), pricing)
     graph = build_graph(provider, retriever, get_checkpointer(), tools, ResolvedTicketSearch(db))
     return WorkflowService(graph, db)
 

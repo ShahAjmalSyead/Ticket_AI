@@ -1,19 +1,10 @@
 import {
-  $, TICKETS_API, badge, clearMessage, dateTime, definitionList, esc, hours, percent, request, requestStream,
+  $, RUN_STATUS, TICKETS_API, badge, clearMessage, dateTime, definitionList, esc, hours, percent, request, requestStream,
   seconds, showMessage, ticketPicker, whileBusy, yesNo,
 } from "../common.js";
 
 const WORKFLOWS_API = "/api/workflows";
 
-const RUN_STATUS = {
-  running: ["Running", ""],
-  awaiting_approval: ["Waiting for your decision", "warn"],
-  completed: ["Completed", "good"],
-  rejected: ["Rejected", "bad"],
-  escalated: ["Needs a person", "warn"],
-  failed: ["Failed", "bad"],
-  interrupted: ["Interrupted", "bad"],
-};
 const ACTIONS = { add_internal_note: "Add internal note", set_status: "Change ticket status" };
 const DECISIONS = {
   approve: ["Approved", "good"],
@@ -181,7 +172,7 @@ function sourcesHtml(r) {
       ${r.sources.map(s => `
         <div class="citation"><strong>${esc(s.title)}</strong> ${used.includes(s.chunk_id) ? badge("Used in the answer", "good") : ""}
           <div class="muted">${esc(s.filename)} · match ${s.score.toFixed(2)}</div>
-        </div>`).join("") || `<p class="muted">No knowledge base passage matched this ticket.</p>`}
+        </div>`).join("") || `<p class="muted">No document or resolved ticket matched this ticket.</p>`}
     </section>`;
 }
 

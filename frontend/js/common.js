@@ -27,6 +27,17 @@ export const ASSIST_STATUS = {
   insufficient_evidence: ["Not in knowledge base", "bad"],
 };
 
+// Labels and colours for the status of an agent workflow run.
+export const RUN_STATUS = {
+  running: ["Running", ""],
+  awaiting_approval: ["Waiting for your decision", "warn"],
+  completed: ["Completed", "good"],
+  rejected: ["Rejected", "bad"],
+  escalated: ["Needs a person", "warn"],
+  failed: ["Failed", "bad"],
+  interrupted: ["Interrupted", "bad"],
+};
+
 // A trace can also belong to a ticket analysis, or to a request that failed.
 export const TRACE_STATUS = {
   ok: ["Completed", "good"],

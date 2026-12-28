@@ -22,6 +22,32 @@ def safe_message(exc: Exception) -> str | None:
     return str(exc) if isinstance(exc, AIProviderError) else None
 
 
+class TracedProvider(AIProvider):
+    """Records every call as an AI request of its own. For code that should not know about tracing."""
+
+    def __init__(self, provider: AIProvider, traces, operation: str, ticket_id: int | None, pricing: Pricing):
+        self.provider = provider
+        self.name, self.model, self.label = provider.name, provider.model, provider.label
+        self.traces = traces
+        self.operation = operation
+        self.ticket_id = ticket_id
+        self.pricing = pricing
+
+    @property
+    def failures(self) -> list[dict[str, str]]:
+        return getattr(self.provider, "failures", [])
+
+    def chat(self, messages: list[ChatMessage], tools: list[ToolSpec]) -> ProviderTurn:
+        trace = Trace(operation=self.operation, ticket_id=self.ticket_id, pricing=self.pricing)
+        try:
+            return trace.chat(self.provider, messages, tools)
+        except Exception as exc:
+            trace.fail(exc)
+            raise
+        finally:
+            self.traces.add_safely(trace.to_record())
+
+
 @dataclass
 class Trace:
     """Records the steps of one AI request: retrieval, reranking and generation.

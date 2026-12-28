@@ -4,7 +4,7 @@ import {
 } from "../common.js";
 
 const PAGE_SIZE = 50;
-const OPERATIONS = { analyze: "Ticket analysis", assist: "Grounded reply", evaluation: "Evaluation", connection_test: "Connection test" };
+const OPERATIONS = { analyze: "Ticket analysis", assist: "Grounded reply", chat: "Support chat", workflow: "Agent workflow", evaluation: "Evaluation", connection_test: "Connection test" };
 const STEPS = { retrieval: "Retrieval", rerank: "Reranking", generation: "AI answer", tool: "Tool call" };
 const SCORES = {
   context_relevance: "Context relevance", relevance: "Answer relevance", faithfulness: "Faithfulness", correctness: "Correctness",
