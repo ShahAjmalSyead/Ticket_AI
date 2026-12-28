@@ -18,6 +18,7 @@ from app.api.observability import router as observability_router
 from app.api.pricing import router as pricing_router
 from app.api.replies import router as replies_router
 from app.api.tickets import router as tickets_router
+from app.api.mcp import router as mcp_router
 from app.api.messages import router as messages_router
 from app.api.notes import router as notes_router
 from app.api.workflows import router as workflows_router
@@ -93,6 +94,7 @@ app.include_router(agent_router)
 app.include_router(tickets_router)
 app.include_router(messages_router)
 app.include_router(workflows_router)
+app.include_router(mcp_router)
 app.include_router(notes_router)
 app.include_router(replies_router)
 app.include_router(llm_config_router)

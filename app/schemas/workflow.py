@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 
 
 class WorkflowDecisionRequest(BaseModel):
@@ -15,3 +15,23 @@ class WorkflowDecisionRequest(BaseModel):
         if self.decision == "request_changes" and not self.note:
             raise ValueError("Say what should change")
         return self
+
+
+class MCPTool(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    name: str
+    purpose: str
+    role: str
+    read_only: bool
+    requires_approval: bool
+    retryable: bool
+
+
+class MCPHealth(BaseModel):
+    status: Literal["ok", "problem"]
+    connected: bool  # the MCP server answered and accepted our token
+    support_system: bool  # the MCP server could read from the support system with its own account
+    missing_tools: list[str]
+    latency_ms: float
+    error: str | None  # a code, for example "unavailable"

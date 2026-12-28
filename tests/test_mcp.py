@@ -1,18 +1,26 @@
 """The MCP tool server: what it offers, the approval checks on write tools, the shared token, and a real HTTP call."""
 
 import asyncio
+import re
 import socket
 import threading
 import time
+from pathlib import Path
 
 import httpx
 import pytest
 import uvicorn
+from mcp.server.fastmcp.exceptions import ToolError
 
+from app.api.workflows import get_tool_client
+from app.core.config import settings
+from app.main import app
 from app.repositories.note_repository import NoteRepository
 from app.workflows.mcp_client import TRANSIENT_CODES, MCPToolClient, ToolCallError
 from support_mcp.backend import BackendClient, BackendError
 from support_mcp.catalog import BY_NAME
+from support_mcp.__main__ import main as start_mcp_server
+from support_mcp.config import mcp_settings
 from support_mcp.server import BearerTokenAuth, build_app, build_mcp
 from support_mcp.tools import SupportTools, ToolFailure
 from tests.mcp_helpers import AppBackend
@@ -79,6 +87,15 @@ def test_the_server_offers_exactly_the_catalog_tools_with_their_annotations(clie
         assert tool.annotations.destructiveHint == (not BY_NAME[tool.name].read_only)
 
 
+def test_every_tool_argument_is_documented(client):
+    guide = (Path(__file__).parent.parent / "docs" / "16-agent-workflow.md").read_text(encoding="utf-8")
+    documented = set(re.findall(r"^\| `(\w+)` \| `(\w+)` \|", guide, re.MULTILINE))
+
+    listed = asyncio.run(build_mcp(SupportTools(AppBackend(client))).list_tools())
+
+    assert documented == {(tool.name, argument) for tool in listed for argument in tool.inputSchema["properties"]}
+
+
 def test_no_tool_gives_raw_database_or_shell_access():
     forbidden = ("sql", "query", "shell", "exec", "file", "credential", "secret")
     for name in BY_NAME:
@@ -111,11 +128,29 @@ def test_a_backend_refusal_becomes_a_tool_failure_with_its_status():
     assert exc.value.code == "backend_403"
 
 
-def test_invalid_arguments_are_refused_before_any_call_is_made(client):
-    mcp = build_mcp(SupportTools(AppBackend(client)))
+@pytest.mark.parametrize(
+    "tool, arguments",
+    [
+        ("get_ticket", {"ticket_id": "not-a-number"}),
+        ("get_ticket", {"ticket_id": 0}),
+        ("get_ticket", {}),
+        ("list_tickets", {"limit": 101}),
+        ("search_knowledge_base", {"query": ""}),
+        ("search_knowledge_base", {"query": "refund", "top_k": 11}),
+        ("update_ticket_status", {"ticket_id": 7, "status": "Deleted", "run_id": RUN_ID}),
+        ("update_ticket_status", {"ticket_id": 7, "status": "Closed", "run_id": "short"}),
+        ("add_internal_note", {"ticket_id": 7, "text": "", "run_id": RUN_ID, "idempotency_key": "k"}),
+        ("add_internal_note", {"ticket_id": 7, "text": "x" * 2001, "run_id": RUN_ID, "idempotency_key": "k"}),
+        ("add_internal_note", {"ticket_id": 7, "text": "x", "run_id": RUN_ID}),
+    ],
+)
+def test_invalid_arguments_are_refused_before_any_call_is_made(tool, arguments):
+    class Untouched:
+        def request(self, *args, **kwargs):
+            pytest.fail("the support system was called")
 
-    with pytest.raises(Exception):
-        asyncio.run(mcp.call_tool("get_ticket", {"ticket_id": "not-a-number"}))
+    with pytest.raises(ToolError, match="validation error"):
+        asyncio.run(build_mcp(SupportTools(Untouched())).call_tool(tool, arguments))
 
 
 # ---- Write tools: only an approved change in a run gets through ----
@@ -195,8 +230,8 @@ def test_the_workflow_client_reads_a_ticket_over_http(client):
         json={"customer_name": "Ali Khan", "customer_email": "ali@example.com", "subject": "Hi", "description": "Help"},
     ).json()["id"]
     port = free_port()
-    app = build_app(SupportTools(AppBackend(client)), TOKEN, "127.0.0.1", port)
-    server, thread = start_server(app, port)
+    tool_app = build_app(SupportTools(AppBackend(client)), TOKEN, "127.0.0.1", port)
+    server, thread = start_server(tool_app, port)
     try:
         url = f"http://127.0.0.1:{port}/mcp"
 
@@ -214,9 +249,49 @@ def test_the_workflow_client_reads_a_ticket_over_http(client):
             MCPToolClient(url, "wrong-token-value-that-is-long-enough", timeout_seconds=10).call(
                 "get_ticket", {"ticket_id": ticket_id}
             )
+
+        health = MCPToolClient(url, TOKEN, timeout_seconds=10).health()
+        assert (health["status"], health["connected"], health["support_system"]) == ("ok", True, True)
+        assert health["missing_tools"] == [] and health["error"] is None
+        refused = MCPToolClient(url, "wrong-token", timeout_seconds=10).health()
+        assert (refused["status"], refused["connected"]) == ("problem", False)
     finally:
         server.should_exit = True
         thread.join(timeout=10)
+
+
+def test_health_tells_when_the_tool_server_cannot_reach_the_support_system():
+    class Backend:
+        def request(self, method, path, json=None, params=None):
+            raise BackendError(401, "secret detail")
+
+    port = free_port()
+    server, thread = start_server(build_app(SupportTools(Backend()), TOKEN, "127.0.0.1", port), port)
+    try:
+        health = MCPToolClient(f"http://127.0.0.1:{port}/mcp", TOKEN, timeout_seconds=10).health()
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+    assert (health["connected"], health["support_system"], health["error"]) == (True, False, "backend_401")
+    assert health["status"] == "problem" and "secret" not in str(health)
+
+
+@pytest.mark.parametrize("token, error", [("", "not_configured"), (TOKEN, "unavailable")])
+def test_health_reports_a_server_that_is_not_there(client, token, error):
+    app.dependency_overrides[get_tool_client] = lambda: MCPToolClient("http://127.0.0.1:1/mcp", token, timeout_seconds=3)
+
+    response = client.get("/api/mcp/health")
+
+    assert response.status_code == 200
+    assert (response.json()["status"], response.json()["connected"], response.json()["error"]) == ("problem", False, error)
+
+
+def test_staff_can_list_the_tools_and_what_they_need(client):
+    tools = {tool["name"]: tool for tool in client.get("/api/mcp/tools").json()}
+
+    assert set(tools) == set(BY_NAME)
+    assert {name for name, tool in tools.items() if tool["requires_approval"]} == {"update_ticket_status", "add_internal_note"}
+    assert all(tool["read_only"] != tool["requires_approval"] and tool["role"] for tool in tools.values())
 
 
 def test_the_client_refuses_a_tool_that_is_not_in_the_catalog():
@@ -252,3 +327,144 @@ def test_two_notes_with_one_key_at_the_same_moment_add_one_note(client, sample_t
 
     assert second.status_code == 201 and second.json()["id"] == first["id"]
     assert len(client.get(f"/api/tickets/{ticket_id}/notes").json()) == 1
+
+
+# ---- Starting the server, and what the client does with each kind of answer ----
+
+def test_the_start_command_stops_with_a_message_when_the_token_is_missing(monkeypatch, capsys):
+    monkeypatch.setattr(mcp_settings, "server_token", "")
+    monkeypatch.setattr(uvicorn, "run", lambda *args, **kwargs: pytest.fail("the server was started"))
+
+    assert start_mcp_server() == 1
+    assert "MCP_SERVER_TOKEN is not set" in capsys.readouterr().err
+
+
+def test_the_start_command_serves_on_the_configured_address_without_showing_secrets(monkeypatch, capsys):
+    monkeypatch.setattr(mcp_settings, "server_token", TOKEN)
+    monkeypatch.setattr(mcp_settings, "service_password", "service-password")
+    started = {}
+    monkeypatch.setattr(uvicorn, "run", lambda app, **options: started.update(options, app=app))
+
+    assert start_mcp_server() == 0
+    assert (started["host"], started["port"]) == (mcp_settings.host, mcp_settings.port)
+    assert isinstance(started["app"], BearerTokenAuth)
+    shown = "".join(capsys.readouterr())
+    assert TOKEN not in shown and "service-password" not in shown
+
+
+class AnswerBackend:
+    """A support system that gives one prepared answer to every request."""
+
+    def __init__(self):
+        self.answer, self.wait_for = None, None
+
+    def request(self, method, path, json=None, params=None):
+        if self.wait_for:
+            self.wait_for.wait(timeout=10)
+        return self.answer
+
+
+@pytest.fixture(scope="module")
+def tool_server():
+    """One real MCP server on a free port. Tests set backend.answer to choose what the tools return."""
+    backend, port = AnswerBackend(), free_port()
+    server, thread = start_server(build_app(SupportTools(backend), TOKEN, "127.0.0.1", port), port)
+    yield backend, f"http://127.0.0.1:{port}/mcp"
+    server.should_exit = True
+    thread.join(timeout=10)
+
+
+@pytest.mark.parametrize(
+    "tool, arguments, answer",
+    [
+        ("get_ticket", {"ticket_id": 7}, {"id": 7, "subject": "Zahlung für Bücher"}),
+        ("search_knowledge_base", {"query": "refund"}, {"results": [{"chunk_id": 3}, {"chunk_id": 4}]}),
+        ("get_ticket_history", {"ticket_id": 7}, {"runs": [], "notes": [{"text": "Checked"}]}),
+        ("list_tickets", {}, [{"id": 1}, {"id": 2}, {"id": 3}]),
+        ("list_tickets", {}, [{"id": 1}]),
+        ("list_tickets", {}, []),
+    ],
+)
+def test_the_answer_arrives_complete_and_in_its_own_form(tool_server, tool, arguments, answer):
+    backend, url = tool_server
+    backend.answer = answer
+    assert MCPToolClient(url, TOKEN, timeout_seconds=10).call(tool, arguments) == answer
+
+
+@pytest.mark.parametrize("answer", ["plain words, not data", 5, None])
+def test_an_unreadable_answer_is_an_error_and_is_not_tried_again(tool_server, answer):
+    backend, url = tool_server
+    backend.answer = answer
+    with pytest.raises(ToolCallError) as exc:
+        MCPToolClient(url, TOKEN, timeout_seconds=10).call("get_ticket", {"ticket_id": 7})
+    assert (exc.value.code, exc.value.transient) == ("bad_response", False)
+
+
+def test_arguments_refused_by_the_server_are_not_tried_again(tool_server):
+    with pytest.raises(ToolCallError) as exc:
+        MCPToolClient(tool_server[1], TOKEN, timeout_seconds=10).call("get_ticket", {"ticket_id": 0})
+    assert (exc.value.code, exc.value.transient) == ("tool_error", False)
+
+
+def test_a_slow_tool_is_given_up_after_the_timeout(tool_server):
+    backend, url = tool_server
+    backend.answer, backend.wait_for = {"id": 7}, threading.Event()
+    try:
+        with pytest.raises(ToolCallError) as exc:
+            MCPToolClient(url, TOKEN, timeout_seconds=1).call("get_ticket", {"ticket_id": 7})
+    finally:
+        backend.wait_for.set()
+        backend.wait_for = None
+    assert (exc.value.code, exc.value.transient) == ("timeout", True)
+
+
+def test_a_server_that_is_not_there_is_a_passing_problem_without_secrets_in_the_text():
+    url = f"http://127.0.0.1:{free_port()}/mcp"
+    with pytest.raises(ToolCallError) as exc:
+        MCPToolClient(url, TOKEN, timeout_seconds=5).call("get_ticket", {"ticket_id": 7})
+    assert (exc.value.code, exc.value.transient) == ("unavailable", True)
+    assert TOKEN not in str(exc.value) and url not in str(exc.value)
+
+
+def test_another_program_on_the_address_is_an_error():
+    async def web_page(scope, receive, send):
+        if scope["type"] != "http":
+            return
+        await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"text/html")]})
+        await send({"type": "http.response.body", "body": b"<h1>Hello</h1>"})
+
+    port = free_port()
+    server, thread = start_server(web_page, port)
+    try:
+        client = MCPToolClient(f"http://127.0.0.1:{port}/mcp", TOKEN, timeout_seconds=2)
+        with pytest.raises(ToolCallError):
+            client.call("get_ticket", {"ticket_id": 7})
+        assert client.health()["connected"] is False
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+def test_health_names_a_tool_that_the_server_does_not_offer(tool_server, monkeypatch):
+    backend, url = tool_server
+    backend.answer = []
+    monkeypatch.setitem(BY_NAME, "new_tool", BY_NAME["get_ticket"])
+    health = MCPToolClient(url, TOKEN, timeout_seconds=10).health()
+    assert (health["status"], health["connected"], health["missing_tools"]) == ("problem", True, ["new_tool"])
+
+
+# ---- The tests themselves stay on this computer ----
+
+def test_tests_cannot_reach_the_internet_or_the_real_tool_server():
+    assert settings.mcp_server_token == "" and settings.database_url == "sqlite://"
+    with pytest.raises(httpx.ConnectError, match="may not use the internet"):
+        httpx.get("https://api.openai.com/v1/models")
+
+    async def ask():
+        async with httpx.AsyncClient() as http:
+            await http.get("https://api.openai.com/v1/models")
+
+    with pytest.raises(httpx.ConnectError):
+        asyncio.run(ask())
+    with socket.socket() as s, pytest.raises(OSError, match="may not use the internet"):
+        s.connect(("192.0.2.1", 443))
