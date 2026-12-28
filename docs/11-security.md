@@ -81,7 +81,7 @@ Customer data in the database is not encrypted by the application, and neither a
 
 ## Safety of AI replies
 
-- A person must approve every reply, and the application cannot send anything.
+- A person must approve every reply before the customer can read it on the ticket. The application sends no emails.
 - Replies must cite sources and pass [automatic checks](06-functional-documentation.md#63-grounded-replies).
 - In an analysis the AI can only use two tools, and both only read data. It can read the subject and summary of another ticket.
 - The [support chatbot](06-functional-documentation.md#612-support-chatbot) reads with the permissions of the person who is chatting. It can only prepare a change, and that person has to confirm it.

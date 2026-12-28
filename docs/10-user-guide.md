@@ -119,7 +119,7 @@ The **first draft is not checked**. Use Grounded replies for a text you want to 
 
 3. Read the **Sources**. `[S1]` in the reply refers to the source with that number. These marks are left out of the text for the customer.
 4. Correct the text under **Reply to the customer**.
-5. Enter your name and press **Approve reply**, or **Reject draft** with a note.
+5. Enter your name. Press **Approve and send to customer** to put the reply on the ticket, **Approve only** to save your decision without sending, or **Reject draft** with a note.
 
 Approved and rejected drafts appear under **Review history**. Making a new draft replaces one that was not reviewed.
 
@@ -137,9 +137,9 @@ The same text cannot be uploaded twice.
 
 ## Search
 
-![Search results for "card declined"](images/search.png)
+![Search results for "The bank refused my Visa"](images/search.png)
 
-Type a question or key words, choose filters if you like, and press **Search**. The best match is first. Search looks for the meaning, so you can ask in your own words. Exact codes and names also work.
+Type a question or key words, choose filters if you like, and press **Search**. The best match is first. Search looks for the meaning, so you can ask in your own words: here "refused my Visa" finds the text about a declined card. Exact codes and names also work.
 
 ## Evaluation
 
