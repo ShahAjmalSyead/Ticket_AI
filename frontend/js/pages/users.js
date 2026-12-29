@@ -86,7 +86,7 @@ $("account-form").addEventListener("submit", (e) => {
       await done(editing
         ? `${saved.full_name}'s account was saved.`
         : `${ROLE_NAMES[saved.role]} account created for ${saved.email}. ` +
-          "They can sign in now with Admin / Agent Login.");
+          "They can sign in now with Admin Login.");
     } catch (err) {
       showMessage("form-message", err.message, "error");
     }

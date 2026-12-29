@@ -7,8 +7,9 @@ This guide is for support agents and administrators. No technical knowledge is n
 ## Getting started
 
 1. Ask your administrator for the address of the application. On the computer where it runs, it is http://127.0.0.1:8000.
-2. Open it in your browser. Choose **User Login** (customers) or **Admin / Agent Login** (staff) and sign in. Customers can create their own account; an administrator adds staff.
-3. Use the menu on the left to move between pages. On a small screen, press **Menu**.
+2. Open it in your browser. Use **Log In** (customers) or **Admin Login** (support agents and administrators). Customers can create their own account with **Sign Up**; an administrator adds staff.
+3. Use the menu on the left to move between pages. On a small screen, press the menu button at the top left.
+4. The bar at the top is on every page. Type in **Search tickets** to find a ticket. The bell lists the tickets that need your attention; the number is how many are waiting, not how many are unread.
 
 | Role | First page | Other pages |
 |---|---|---|
@@ -17,6 +18,27 @@ This guide is for support agents and administrators. No technical knowledge is n
 | Administrator | Overview | All of the agent pages with every ticket, and Manage accounts, Evaluation, Usage metrics, AI providers |
 
 **First use:** an administrator should [add an AI model](#ai-providers) and [upload documents](#documents). Without them the AI pages cannot help you.
+
+## My tickets (customers)
+
+1. The cards show your open tickets, those that wait for your reply, those that are resolved, and how long our first reply takes on average.
+2. Use **All**, **Open**, **In progress** and **Resolved**, or the search box, to find a ticket.
+3. Click a ticket to read the conversation and write to support. **Back to my tickets** returns to the list.
+
+Customers do not see the priority, the category or AI drafts. These are only for staff.
+
+## The ticket queue (staff)
+
+**Overview**, **My dashboard** and the ticket list use the same table. Escalated tickets come first, then the most urgent.
+
+| To do this | Do this |
+|---|---|
+| See only some tickets | Use the filters, or click one of the cards at the top of the dashboard |
+| Give a ticket to an agent (administrators) | Choose a name in the ticket's row |
+| Give several tickets to one agent (administrators) | Tick them, choose a name in the blue bar, then **Assign** |
+| Accept a ticket (agents) | **Accept** |
+
+**AI help** shows whether a ticket was analyzed, and whether an AI draft is ready, with the AI's confidence.
 
 ## Managing accounts
 
@@ -29,7 +51,7 @@ Administrators open **Manage accounts** from the menu or from **Overview**.
 | Stop someone from signing in | **Deactivate**. **Activate** undoes it |
 | Remove an account for good | **Delete**, then confirm. Tickets and messages are kept |
 
-New administrators sign in with **Admin / Agent Login**. Setting a new password signs the person out everywhere.
+New administrators sign in with **Admin Login**. Setting a new password signs the person out everywhere.
 
 ## A typical ticket from start to finish
 
@@ -79,10 +101,11 @@ Administrators see every ticket here. Agents see only those assigned to them, un
 | Finish an escalation | **Mark as handled** |
 | Give it to an agent (administrators) | Choose a name under **Support agent** |
 | Write to the customer | **Send reply** |
+| Use an AI draft | **Use Draft**, correct the text, then **Send reply**. Sending it also approves the draft. **Stop using the draft** empties the box |
 | Write something only staff can see | **Add note** |
 | Delete a ticket (administrators) | **Delete ticket**, then confirm. Its drafts, messages, notes and history are deleted too, and this cannot be undone |
 
-Nobody is notified of an escalation, so agree in your team who checks this list.
+No email is sent about an escalation. It appears under the bell of the administrators and of the ticket's agent.
 
 ## New ticket
 

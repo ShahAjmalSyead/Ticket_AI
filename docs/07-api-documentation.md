@@ -131,6 +131,7 @@ Who may use what is listed in [Security](11-security.md#authentication-and-autho
 | `DELETE /api/admin/users/{id}` | Admin | Delete an account. Its tickets and messages stay. `409` for your own account |
 | `GET /api/admin/dashboard` | Admin | Ticket statistics, agent workflow statistics (`workflows`), workload of each agent, latest activity |
 | `PUT /api/admin/tickets/{id}/assignment` | Admin | `{"agent_id": 3}` assigns, `{"agent_id": null}` takes back |
+| `GET /api/overview` | Signed in | Average time to the first response, your tickets that need attention, and for staff the AI drafts waiting for review. Covers the same tickets as `GET /api/tickets` |
 | `GET /api/agent/dashboard` | Agent | Your own workload and performance |
 | `POST /api/agent/tickets/{id}/accept` | Agent | Accept a ticket assigned to you. Open becomes In Progress |
 | `GET` and `POST /api/tickets/{id}/messages` | Ticket access | The conversation. Closed tickets refuse new messages with `409` |

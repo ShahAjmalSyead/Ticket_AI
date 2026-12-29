@@ -19,6 +19,7 @@ from app.api.evaluations import router as evaluations_router
 from app.api.knowledge import router as knowledge_router
 from app.api.llm_config import router as llm_config_router
 from app.api.observability import router as observability_router
+from app.api.overview import router as overview_router
 from app.api.pricing import router as pricing_router
 from app.api.replies import router as replies_router
 from app.api.tickets import router as tickets_router
@@ -115,6 +116,7 @@ async def rate_limit_handler(request: Request, exc: RateLimitExceededError):
 app.include_router(auth_router)
 app.include_router(admin_router)
 app.include_router(agent_router)
+app.include_router(overview_router)
 app.include_router(tickets_router)
 app.include_router(messages_router)
 app.include_router(agent_runs_router)

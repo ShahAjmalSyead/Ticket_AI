@@ -92,7 +92,7 @@ Not by itself. A person approves the text and sends it into the conversation on 
 Tickets work. Search works by keywords only. Uploading documents, analysis, grounded replies and evaluation do not.
 
 **How do I log in?**
-Customers use **User Login** and can create their own account. Staff use **Admin / Agent Login**. While there is no administrator, the sign-in page shows a form to create the first one, if you open it on the computer that runs the application. Otherwise use `python scripts/create_staff.py`. The others are made on **Manage accounts**.
+Customers use **Log In**, and create their own account with **Sign Up**. Staff use **Admin Login**. While there is no administrator, the **Admin Login** tab shows a form to create the first one, if you open it on the computer that runs the application. Otherwise use `python scripts/create_staff.py`. The others are made on **Manage accounts**.
 
 **Why is everyone signed out after a restart?**
 `SECRET_KEY` is empty in `.env`, so a new one is made at each start. Set it to stay signed in.

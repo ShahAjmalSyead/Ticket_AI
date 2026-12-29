@@ -1,80 +1,144 @@
 import { $, clearMessage, formData, homePage, request, saveSession, showMessage, whileBusy } from "../common.js";
 
-// Which login option is chosen: "customer" or "staff". The server refuses an account of the other kind.
-let portal = "customer";
-// True while there is no admin at all. Then the staff option shows a form to create the first one.
-let needsFirstAdmin = false;
+// ---- Tabs ----
 
-function choose(option) {
-  portal = option;
-  const staff = option === "staff";
-  $("customer-option").setAttribute("aria-pressed", String(!staff));
-  $("staff-option").setAttribute("aria-pressed", String(staff));
-  $("sign-in-title").textContent = staff ? "Admin / Agent Login" : "User Login";
-  $("staff-note").hidden = !staff;
-  $("sign-up-section").hidden = staff;
-  $("first-admin-section").hidden = !(staff && needsFirstAdmin);
-  clearMessage("sign-in-message");
+const tabs = [...document.querySelectorAll('[role="tab"]')];
+
+function openTab(tab) {
+  for (const other of tabs) {
+    const active = other === tab;
+    other.setAttribute("aria-selected", String(active));
+    other.tabIndex = active ? 0 : -1;  // the Tab key goes to the open tab; arrow keys move between tabs
+    $(other.getAttribute("aria-controls")).hidden = !active;
+  }
 }
 
-$("customer-option").addEventListener("click", () => choose("customer"));
-$("staff-option").addEventListener("click", () => choose("staff"));
+tabs.forEach((tab, i) => {
+  tab.addEventListener("click", () => openTab(tab));
+  tab.addEventListener("keydown", (e) => {
+    const target = {
+      ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1,
+    }[e.key];
+    if (target === undefined) return;
+    e.preventDefault();
+    const next = tabs.at(target % tabs.length);
+    openTab(next);
+    next.focus();
+  });
+});
 
-// Signs in, saves the session in this browser, and opens the dashboard of the account's role.
-async function signIn(credentials) {
-  const { access_token, role, full_name } = await request("POST", "/api/auth/login", { ...credentials, portal });
-  saveSession({ token: access_token, role, name: full_name });
+// The tabs stand beside the form on wide screens and lie above it on small ones (see app.css).
+const small = matchMedia("(max-width: 1023px)");
+const setDirection = () =>
+  document.querySelector('[role="tablist"]').setAttribute("aria-orientation", small.matches ? "horizontal" : "vertical");
+small.addEventListener("change", setDirection);
+setDirection();
+
+// ---- Fields: show/hide password, and a message under each wrong field ----
+
+for (const input of document.querySelectorAll('.auth-input input[type="password"]')) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "auth-eye";
+  button.setAttribute("aria-label", "Show password");
+  button.setAttribute("aria-pressed", "false");
+  button.innerHTML = '<svg aria-hidden="true"><use href="#icon-eye" /></svg>';
+  button.addEventListener("click", () => {
+    const show = input.type === "password";
+    input.type = show ? "text" : "password";
+    button.setAttribute("aria-pressed", String(show));
+  });
+  input.after(button);
+}
+
+for (const input of document.querySelectorAll(".auth-field input")) {
+  const error = document.createElement("p");
+  error.id = `${input.id}-error`;
+  error.className = "auth-error";
+  input.closest(".auth-field").append(error);
+  input.setAttribute("aria-describedby", error.id);
+  input.addEventListener("input", () => setProblem(input, ""));
+}
+
+function setProblem(input, text) {
+  $(`${input.id}-error`).textContent = text;
+  if (text) input.setAttribute("aria-invalid", "true");
+  else input.removeAttribute("aria-invalid");
+}
+
+function problemWith(input) {
+  const name = input.labels[0].textContent;
+  if (input.validity.valueMissing || !input.value.trim()) return `${name} is required.`;
+  if (input.validity.typeMismatch) return "Enter a full email address, like you@example.com.";
+  if (input.validity.tooShort) return `Use at least ${input.minLength} characters.`;
+  if (input.name === "confirm" && input.value !== input.form.elements.password.value) {
+    return "The two passwords are not the same.";
+  }
+  return "";
+}
+
+// Shows what is wrong in each field and moves to the first one. The server checks everything again.
+function isValid(form) {
+  const wrong = [...form.querySelectorAll(".auth-field input")].filter((input) => {
+    const problem = problemWith(input);
+    setProblem(input, problem);
+    return problem;
+  });
+  wrong[0]?.focus();
+  return wrong.length === 0;
+}
+
+// ---- Signing in ----
+
+// Signs in, saves the session, and opens the dashboard of the account's role.
+// portal is "customer" or "staff". The server refuses an account of the other kind.
+async function signIn(portal, { email, password }, remember = true) {
+  const { access_token, role, full_name } = await request("POST", "/api/auth/login", { email, password, portal });
+  saveSession({ token: access_token, role, name: full_name }, remember);
   location.href = homePage(role);
 }
 
-$("sign-in-form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  clearMessage("sign-in-message");
-  whileBusy($("sign-in-btn"), async () => {
-    try {
-      await signIn(formData(e.target));
-    } catch (err) {
-      showMessage("sign-in-message", err.message, "error");
-    }
+function onSubmit(formId, buttonId, messageId, work) {
+  $(formId).addEventListener("submit", (e) => {
+    e.preventDefault();
+    clearMessage(messageId);
+    if ($(buttonId).disabled || !isValid(e.target)) return;
+    whileBusy($(buttonId), async () => {
+      try {
+        await work(formData(e.target));
+      } catch (err) {
+        // fetch() throws a TypeError when it gets no answer at all.
+        const text = err instanceof TypeError ? "The server did not answer. Please try again in a moment." : err.message;
+        showMessage(messageId, text, "error");
+      }
+    });
   });
+}
+
+onSubmit("sign-in-form", "sign-in-btn", "sign-in-message", (form) => signIn("customer", form, $("remember").checked));
+
+onSubmit("admin-form", "admin-btn", "admin-message", (form) => signIn("staff", form));
+
+onSubmit("sign-up-form", "sign-up-btn", "sign-up-message", async (form) => {
+  await request("POST", "/api/auth/register", form);
+  await signIn("customer", form);
 });
 
-$("sign-up-form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  clearMessage("sign-up-message");
-  whileBusy($("sign-up-btn"), async () => {
-    const form = formData(e.target);
-    try {
-      await request("POST", "/api/auth/register", form);
-      await signIn({ email: form.email, password: form.password });
-    } catch (err) {
-      showMessage("sign-up-message", err.message, "error");
-    }
-  });
+onSubmit("first-admin-form", "first-admin-btn", "first-admin-message", async ({ confirm: _, ...form }) => {
+  await request("POST", "/api/auth/first-admin", form);
+  await signIn("staff", form);
 });
 
-$("first-admin-form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  clearMessage("first-admin-message");
-  const { password, confirm } = e.target.elements;
-  if (password.value !== confirm.value) {
-    showMessage("first-admin-message", "The two passwords are not the same.", "error");
-    return;
-  }
-  whileBusy($("first-admin-btn"), async () => {
-    const { confirm: _, ...form } = formData(e.target);
-    try {
-      await request("POST", "/api/auth/first-admin", form);
-      await signIn({ email: form.email, password: form.password });
-    } catch (err) {
-      showMessage("first-admin-message", err.message, "error");
-    }
-  });
+$("forgot-btn").addEventListener("click", () => {
+  const note = $("forgot-note");
+  note.hidden = !note.hidden;
+  $("forgot-btn").setAttribute("aria-expanded", String(!note.hidden));
 });
 
 try {
-  needsFirstAdmin = (await request("GET", "/api/auth/first-admin")).needed;
-  if (needsFirstAdmin) choose("staff");
+  const { needed } = await request("GET", "/api/auth/first-admin");
+  $("first-admin-section").hidden = !needed;
+  $("first-admin-section").open = needed;
 } catch {
   // Signing in still works without this check.
 }

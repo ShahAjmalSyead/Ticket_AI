@@ -1,4 +1,5 @@
 // Helpers shared by every page: API calls, safe HTML, messages, and small components.
+import { icon } from "./icons.js";
 
 export const TICKETS_API = "/api/tickets";
 export const DOCUMENTS_API = "/api/knowledge/documents";
@@ -16,6 +17,8 @@ export const AGENT_API = "/api/agent";
 export const ROLE_NAMES = { customer: "User", support_agent: "Support agent", admin: "Admin" };
 // No more work is expected on a ticket with one of these statuses.
 export const FINISHED = ["Resolved", "Closed"];
+export const STATUSES = ["Open", "In Progress", "Under Review", "Needs Information", ...FINISHED];
+export const PRIORITIES = ["Critical", "High", "Medium", "Low"];  // set by the AI analysis, most urgent first
 
 export const CATEGORIES = ["Technical", "Billing", "Account", "General"];
 export const DOCUMENT_TYPES = ["FAQ", "Troubleshooting", "Policy", "Product Doc", "Resolved Ticket"];
@@ -73,19 +76,26 @@ function errorText(data, status) {
   return data.detail || `Request failed with status ${status}`;
 }
 
-// The signed-in user: { token, role, name }, kept in this browser until sign-out or expiry.
+// The signed-in user: { token, role, name }. Kept in this browser until sign-out or expiry,
+// or only until the tab closes if the user did not choose "Remember me".
 const SESSION_KEY = "support_session";
 
 export function session() {
   try {
-    return JSON.parse(localStorage.getItem(SESSION_KEY)) || null;
+    return JSON.parse(sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(SESSION_KEY)) || null;
   } catch {
     return null;
   }
 }
 
-export function saveSession(data) {
-  localStorage.setItem(SESSION_KEY, JSON.stringify(data));
+export function saveSession(data, remember = true) {
+  clearSession();
+  (remember ? localStorage : sessionStorage).setItem(SESSION_KEY, JSON.stringify(data));
+}
+
+function clearSession() {
+  sessionStorage.removeItem(SESSION_KEY);
+  localStorage.removeItem(SESSION_KEY);
 }
 
 export function isStaff() {
@@ -102,7 +112,7 @@ export function homePage(role) {
 }
 
 export function signOut() {
-  localStorage.removeItem(SESSION_KEY);
+  clearSession();
   location.href = "login.html";
 }
 
@@ -115,7 +125,7 @@ function withSignIn(headers) {
 // A sign-in that has expired or was refused sends the user back to the sign-in page.
 function endExpiredSession(res) {
   if (res.status !== 401) return;
-  localStorage.removeItem(SESSION_KEY);
+  clearSession();
   if (!location.pathname.endsWith("login.html")) location.href = "login.html";
 }
 
@@ -206,9 +216,61 @@ export function badge(text, tone = "") {
   return `<span class="badge ${tone}">${esc(text)}</span>`;
 }
 
-export function statusBadge(status) {
-  const tone = FINISHED.includes(status) ? "good" : status === "Needs Information" ? "warn" : "";
-  return badge(status, tone);
+const STATUS_TONES = {
+  "Open": "info", "In Progress": "progress", "Under Review": "review", "Needs Information": "warn",
+  "Resolved": "good", "Closed": "",
+};
+
+export const statusBadge = (status) => badge(status, STATUS_TONES[status]);
+
+const PRIORITY_TONES = { Critical: "bad", High: "warn", Medium: "info", Low: "" };
+
+export function priorityBadge(priority) {
+  return priority ? badge(priority, PRIORITY_TONES[priority]) : `<span class="muted">—</span>`;
+}
+
+// Gray placeholder rows for a table that is still loading.
+export function skeletonRows(columns, rows = 4) {
+  return `<tr class="loading">${`<td><span class="skeleton"></span></td>`.repeat(columns)}</tr>`.repeat(rows);
+}
+
+// Gray placeholder cards for numbers that are still loading.
+export const skeletonCards = (cards) => `<div class="kpi"><span class="skeleton"></span><span class="skeleton"></span></div>`.repeat(cards);
+
+// The large number cards on a dashboard. A card with `only` filters the ticket queue (see queue.js).
+export function kpis(items) {
+  return items.map(({ image, label, value, note, only }) => {
+    const tag = only ? "button" : "div";
+    return `
+      <${tag} class="kpi" ${only ? `type="button" data-only="${esc(JSON.stringify(only))}"` : ""}>
+        <span class="kpi-icon">${icon(image)}</span>
+        <span class="kpi-label">${esc(label)}</span>
+        <span class="kpi-value">${esc(value)}</span>
+        <span class="kpi-note">${esc(note)}</span>
+      </${tag}>`;
+  }).join("");
+}
+
+// One bar per row. The number is always written out, so the bar length is never the only way to read it.
+export function bars(items, empty = "No tickets yet.") {
+  const largest = Math.max(1, ...items.map(i => i.count));
+  return items.map(({ label, count }) => `
+    <div class="chart-row" title="${esc(label)}: ${count}">
+      <span>${esc(label)}</span>
+      <div class="chart-track">${count ? `<div class="chart-bar" style="width:${(count / largest) * 100}%"></div>` : ""}</div>
+      <strong>${count}</strong>
+    </div>`).join("") || `<p class="muted">${esc(empty)}</p>`;
+}
+
+// First response time, tickets that need attention, and AI drafts. The page and its header share one request.
+let overviewRequest = null;
+
+export function overview(again = false) {
+  if (again || !overviewRequest) {
+    overviewRequest = request("GET", "/api/overview");
+    if (again) document.dispatchEvent(new CustomEvent("overview", { detail: overviewRequest }));
+  }
+  return overviewRequest;
 }
 
 // Whether tickets can be assigned to this account.
@@ -223,6 +285,13 @@ export async function loadAgents() {
 export function agentOptions(agents, selectedId, emptyLabel) {
   return `<option value="">${esc(emptyLabel)}</option>` + agents.map(a =>
     `<option value="${a.id}" ${a.id === selectedId ? "selected" : ""}>${esc(a.full_name)}</option>`).join("");
+}
+
+// The choices for one ticket. An agent who was deactivated stays in the list, so it shows who has the ticket.
+export function assigneeOptions(agents, t) {
+  const known = !t.assigned_to_id || agents.some(a => a.id === t.assigned_to_id);
+  const choices = known ? agents : [...agents, { id: t.assigned_to_id, full_name: `${t.assigned_to_name} (not active)` }];
+  return agentOptions(choices, t.assigned_to_id, "Unassigned");
 }
 
 export function definitionList(fields) {
@@ -244,7 +313,7 @@ export const seconds = (ms) => ms === null ? null : `${(ms / 1000).toFixed(2)} s
 // A length of time given in hours, in the unit that is easiest to read.
 export function hours(value) {
   if (value === null || value === undefined) return null;
-  if (value < 1) return `${Math.round(value * 60)} min`;
+  if (value < 1) return Math.round(value * 60) ? `${Math.round(value * 60)} min` : "< 1 min";
   return value < 48 ? `${value.toFixed(1)} h` : `${(value / 24).toFixed(1)} days`;
 }
 
@@ -274,14 +343,29 @@ export function dateTime(value) {
   return value ? new Date(value).toLocaleString() : null;
 }
 
+// How long ago something happened, for example "5 min ago". Show dateTime() too, as a title.
+export function ago(value) {
+  if (!value) return null;
+  const minutes = Math.floor((Date.now() - new Date(value)) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 60 * 24) return `${Math.floor(minutes / 60)} h ago`;
+  const days = Math.floor(minutes / (60 * 24));
+  return days < 30 ? `${days} day${days === 1 ? "" : "s"} ago` : new Date(value).toLocaleDateString();
+}
+
 // The ticket chosen in the address, for example assist.html?ticket=3.
 export function ticketFromUrl() {
   return Number(new URLSearchParams(location.search).get("ticket")) || null;
 }
 
-export function setTicketInUrl(id) {
-  history.replaceState(null, "", id ? `?ticket=${id}` : location.pathname);
+// With push, the browser's Back button returns to what was on screen before.
+export function setTicketInUrl(id, push = false) {
+  history[push ? "pushState" : "replaceState"](null, "", id ? `?ticket=${id}` : location.pathname);
 }
+
+// The words typed into the search box at the top of any page.
+export const searchFromUrl = () => new URLSearchParams(location.search).get("q") || "";
 
 // Fills a dropdown with tickets, starts on the one in the address, and calls
 // onSelect(ticketId or null) at the start and on every change.

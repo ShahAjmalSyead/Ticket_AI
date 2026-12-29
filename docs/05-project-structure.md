@@ -180,6 +180,8 @@ Creates the FastAPI application. It runs the table setup at startup, turns unexp
 | `metrics.html` | `metrics.js` | Usage metrics |
 | `settings.html` | `settings.js` | AI providers |
 
+The staff dashboards and the ticket list share `js/queue.js` (the ticket table with its filters). `js/conversation.js` shows the messages on a ticket, and `js/icons.js` holds the icons.
+
 **To add a page:** create the HTML file and its script, then add one line to `NAVIGATION` in `js/layout.js`. A test checks that every page is in the navigation.
 
 ## Other folders

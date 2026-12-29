@@ -1,101 +1,147 @@
 import {
-  $, ADMIN_API, AGENT_API, TICKETS_API, agentOptions, ask, badge, clearMessage, dateTime, definitionList, esc, formData,
-  isAdmin, loadAgents, request, setTicketInUrl, showMessage, statusBadge, ticketFromUrl, whileBusy, yesNo,
+  $, ADMIN_API, AGENT_API, ASSIST_STATUS, STATUSES, TICKETS_API, ask, assigneeOptions, badge, clearMessage, dateTime,
+  definitionList, esc, fillSelect, formData, isAdmin, loadAgents, overview, priorityBadge, request, searchFromUrl,
+  setTicketInUrl, showMessage, statusBadge, ticketFromUrl, traceLink, whileBusy, yesNo,
 } from "../common.js";
-import { showConversation } from "../conversation.js";
+import { icon } from "../icons.js";
+import { dropDraft, hasText, showConversation, useDraft } from "../conversation.js";
+import { createQueue } from "../queue.js";
 
 let selectedId = null;
 let agents = [];  // who a ticket can be assigned to; only admins load this
+let loaded = false;
 
 if (!isAdmin()) $("page-title").textContent = "Assigned tickets";
 $("delete-btn").hidden = $("assign-box").hidden = !isAdmin();
+$("back-link").insertAdjacentHTML("afterbegin", icon("back"));
+fillSelect($("status-select"), STATUSES);
+
+// ---- The list ----
+
+const queue = createQueue($("queue"), {
+  status: "all", query: searchFromUrl(), onChange: loadTickets,
+  onOpen(id) {
+    setTicketInUrl(id, true);
+    openTicket(id);
+    scrollTo(0, 0);
+  },
+});
 
 async function loadTickets() {
-  clearMessage("list-message");
   try {
-    renderTable(await request("GET", TICKETS_API + ($("escalated-only").checked ? "?escalated=true" : "")));
+    const [tickets, { drafts }] = await Promise.all([request("GET", TICKETS_API), overview(loaded)]);
+    loaded = true;
+    queue.show({ tickets, drafts, agents });
   } catch (err) {
-    showMessage("list-message", err.message, "error");
+    queue.fail(err.message);
   }
 }
 
-function renderTable(tickets) {
-  const filtered = $("escalated-only").checked;
-  $("empty-note").hidden = filtered || tickets.length > 0;
-  $("no-escalated").hidden = !filtered || tickets.length > 0;
-  $("ticket-rows").innerHTML = tickets.map(t => `
-    <tr class="clickable ${t.id === selectedId ? "selected" : ""}" data-id="${t.id}">
-      <td>${esc(t.id)}</td>
-      <td>${esc(t.customer_name)}</td>
-      <td><button type="button" class="link">${esc(t.subject)}</button></td>
-      <td>${statusBadge(t.status)} ${t.escalated_at ? badge("Escalated", "warn") : ""}</td>
-      <td>${esc(t.assigned_to_name || "Unassigned")}</td>
-      <td>${esc(t.category)}</td>
-      <td>${esc(t.priority)}</td>
-    </tr>`).join("");
-}
+// ---- One ticket ----
 
 async function openTicket(id) {
   selectedId = id;
   clearMessage("details-message");
+  clearMessage("list-message");
   try {
     const ticket = await request("GET", `${TICKETS_API}/${id}`);
-    if (selectedId !== id) return;  // another ticket was opened meanwhile
-    setTicketInUrl(id);
-    renderDetails(ticket);
-    await loadTickets();
-    $("details").scrollIntoView({ block: "nearest" });
+    if (selectedId === id) renderDetails(ticket);  // otherwise another ticket was opened meanwhile
   } catch (err) {
     if (selectedId !== id) return;
     closeDetails();
-    await loadTickets();
     showMessage("list-message", err.message, "error");
   }
 }
 
-function closeDetails() {
+function closeDetails(push = false) {
   selectedId = null;
-  setTicketInUrl(null);
+  setTicketInUrl(null, push);
   $("details").hidden = true;
+  $("list-view").hidden = false;
+  return loadTickets();
 }
 
 function renderDetails(t) {
   $("details").hidden = false;
-  $("details-title").textContent = `Ticket #${t.id}: ${t.subject}`;
+  $("list-view").hidden = true;
+  $("details-title").textContent = t.subject;
   $("status-select").value = t.status;
   $("analyze-link").href = `analyze.html?ticket=${t.id}`;
   $("assist-link").href = `assist.html?ticket=${t.id}`;
   $("workflow-link").href = `workflow.html?ticket=${t.id}`;
-  $("details-body").innerHTML = definitionList([
-    ["Customer", t.customer_name],
-    ["Email", t.customer_email],
-    ["Status", t.status],
-    ["Support agent", t.assigned_to_name || "Unassigned"],
-    ["Accepted", dateTime(t.accepted_at)],
-    ["Description", t.description],
-    ["AI category", t.category],
-    ["AI priority", t.priority],
-    ["AI sentiment", t.sentiment],
-    ["AI summary", t.summary],
+  $("details-body").innerHTML = [
+    ["Ticket", `#${t.id}`],
+    ["Status", statusBadge(t.status)],
+    ["Priority", priorityBadge(t.priority)],
+    ["Category", esc(t.category)],
+    ["Assigned agent", esc(t.assigned_to_name || "Unassigned")],
+    ["Accepted", esc(dateTime(t.accepted_at))],
+    ["Customer", esc(t.customer_name)],
+    ["Email", esc(t.customer_email)],
+    ["Created", esc(dateTime(t.created_at))],
+    ["Updated", esc(dateTime(t.updated_at))],
+  ].map(([label, html]) => `<dt>${label}</dt><dd>${html}</dd>`).join("");
+  $("not-analyzed").hidden = t.category !== null;
+  $("analysis-body").innerHTML = t.category === null ? "" : definitionList([
+    ["Sentiment", t.sentiment],
+    ["Summary", t.summary],
     ["Needs human escalation", yesNo(t.requires_escalation)],
     ["First draft (not checked)", t.suggested_response],
-    ["Created", dateTime(t.created_at)],
   ]);
   $("escalated-info").hidden = !t.escalated_at;
   $("escalate-form").hidden = Boolean(t.escalated_at);
   $("escalation-text").textContent = `${t.escalation_reason || ""} (${dateTime(t.escalated_at)})`;
   $("accept-box").hidden = isAdmin() || Boolean(t.accepted_at);
-  if (isAdmin()) renderAssignment(t);
+  if (isAdmin()) $("assign-select").innerHTML = assigneeOptions(agents, t);
   showConversation(t);
+  loadDraft(t);
   loadNotes(t.id);
 }
 
-function renderAssignment(t) {
-  // Keep an agent who was deactivated in the list, so the dropdown shows who has the ticket.
-  const known = !t.assigned_to_id || agents.some(a => a.id === t.assigned_to_id);
-  const choices = known ? agents : [...agents, { id: t.assigned_to_id, full_name: `${t.assigned_to_name} (not active)` }];
-  $("assign-select").innerHTML = agentOptions(choices, t.assigned_to_id, "Unassigned");
+// ---- The AI draft ----
+
+// Shows the draft that waits for review (made on the Grounded replies page). It is never sent by itself.
+async function loadDraft(ticket) {
+  if ($("ai-draft").dataset.ticket !== String(ticket.id)) $("ai-draft").innerHTML = "";
+  $("ai-draft").dataset.ticket = ticket.id;
+  try {
+    const replies = await request("GET", `${TICKETS_API}/${ticket.id}/replies`);
+    if (selectedId !== ticket.id) return;
+    renderDraft(replies.find(r => r.status === "pending"), ticket);
+  } catch {
+    if (selectedId === ticket.id) $("ai-draft").innerHTML = `<p class="muted">The AI draft could not be loaded.</p>`;
+  }
 }
+
+function renderDraft(reply, ticket) {
+  $("ai-draft").innerHTML = "";
+  if (!reply) return;
+  const a = reply.draft;
+  const text = a.status === "insufficient_evidence" ? "" : (a.suggested_response || a.unverified_draft || "");
+  const [state, tone] = ASSIST_STATUS[a.status] || [a.status, ""];
+  $("ai-draft").innerHTML = `
+    <div class="ai-draft">
+      <div class="chat-head">
+        ${badge(text ? "AI Draft — review before sending" : "AI Draft", "ai")} ${badge(state, tone)}
+        ${a.confidence ? `<span>${esc(a.confidence)} confidence</span>` : ""}
+      </div>
+      <div class="chat-body">${text ? esc(text) : "The AI found no answer in the knowledge base. Please write the reply yourself."}</div>
+      ${a.review_reasons.length ? `<ul class="reasons">${a.review_reasons.map(r => `<li>${esc(r)}</li>`).join("")}</ul>` : ""}
+      ${a.citations.length ? `<p class="muted">Sources: ${a.citations.map(c => `[S${esc(c.source_number)}] ${esc(c.title)}`).join(", ")}</p>` : ""}
+      <div class="actions">
+        ${text && ticket.status !== "Closed" ? `<button type="button" id="use-draft-btn">Use Draft</button>` : ""}
+        <a class="button secondary" href="assist.html?ticket=${ticket.id}">Check sources or reject</a>
+        <span class="muted">${traceLink(a.trace_id)}</span>
+      </div>
+    </div>`;
+  $("ai-draft").querySelector("#use-draft-btn")?.addEventListener("click", async () => {
+    if (hasText() && !await ask("Replace the text in the reply box with the AI draft?", "Replace")) return;
+    // The [S1] source marks are for the agent only.
+    if (selectedId === ticket.id) useDraft(reply.id, text.replace(/\s*\[S\d+\]/g, ""), () => loadDraft(ticket));
+  });
+}
+
+$("drop-draft-btn").addEventListener("click", dropDraft);
 
 // ---- Internal notes ----
 
@@ -147,7 +193,6 @@ $("assign-select").addEventListener("change", async (e) => {
       renderDetails(ticket);
       showMessage("details-message", agent_id ? `Assigned to ${ticket.assigned_to_name}.` : "The ticket is now unassigned.", "ok");
     }
-    await loadTickets();
   } catch (err) {
     if (selectedId === id) await openTicket(id);  // shows the agent who still has it
     showMessage("details-message", err.message, "error");
@@ -156,81 +201,60 @@ $("assign-select").addEventListener("change", async (e) => {
   }
 });
 
-$("accept-btn").addEventListener("click", (e) => whileBusy(e.target, async () => {
-  const id = selectedId;
-  clearMessage("details-message");
-  try {
-    const ticket = await request("POST", `${AGENT_API}/tickets/${id}/accept`);
-    if (selectedId === id) {
-      renderDetails(ticket);
-      showMessage("details-message", "Ticket accepted.", "ok");
-    }
-    await loadTickets();
-  } catch (err) {
-    showMessage("details-message", err.message, "error");
-  }
-}));
-
-$("ticket-rows").addEventListener("click", (e) => {
-  const row = e.target.closest("tr[data-id]");
-  if (row) openTicket(Number(row.dataset.id));
-});
-
-$("refresh-btn").addEventListener("click", loadTickets);
-$("escalated-only").addEventListener("change", loadTickets);
-
-function changeEscalation(button, method, body, done) {
+// Changes the open ticket with one request, then shows the new state.
+function change(button, method, path, body, done) {
   const id = selectedId;
   clearMessage("details-message");
   return whileBusy(button, async () => {
     try {
-      const ticket = await request(method, `${TICKETS_API}/${id}/escalation`, body);
-      if (selectedId === id) {
-        renderDetails(ticket);
-        $("escalate-form").reset();
-        showMessage("details-message", done, "ok");
-      }
-      loadTickets();
+      const ticket = await request(method, path, body);
+      if (selectedId !== id) return;
+      renderDetails(ticket);
+      showMessage("details-message", done, "ok");
     } catch (err) {
-      showMessage("details-message", err.message, "error");
+      if (selectedId === id) showMessage("details-message", err.message, "error");
     }
   });
 }
 
-$("escalate-form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  changeEscalation($("escalate-btn"), "POST", formData(e.target), "Ticket escalated.");
-});
+$("accept-btn").addEventListener("click", (e) =>
+  change(e.target, "POST", `${AGENT_API}/tickets/${selectedId}/accept`, undefined, "Ticket accepted."));
+$("save-status-btn").addEventListener("click", (e) =>
+  change(e.target, "PATCH", `${TICKETS_API}/${selectedId}`, { status: $("status-select").value }, "Status saved."));
 $("resolve-btn").addEventListener("click", (e) =>
-  changeEscalation(e.target, "DELETE", undefined, "Marked as handled."));
-
-$("save-status-btn").addEventListener("click", (e) => whileBusy(e.target, async () => {
-  const id = selectedId;
-  clearMessage("details-message");
-  try {
-    const ticket = await request("PATCH", `${TICKETS_API}/${id}`, { status: $("status-select").value });
-    if (selectedId === id) {
-      renderDetails(ticket);
-      showMessage("details-message", "Status saved.", "ok");
-    }
-    loadTickets();
-  } catch (err) {
-    showMessage("details-message", err.message, "error");
-  }
-}));
+  change(e.target, "DELETE", `${TICKETS_API}/${selectedId}/escalation`, undefined, "Marked as handled."));
+$("escalate-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await change($("escalate-btn"), "POST", `${TICKETS_API}/${selectedId}/escalation`, formData(e.target), "Ticket escalated.");
+  if (e.target.hidden) e.target.reset();  // it worked, so the form is gone
+});
 
 $("delete-btn").addEventListener("click", async () => {
   const id = selectedId;
   if (!await ask(`Delete ticket #${id}? This cannot be undone.`, "Delete", true)) return;
   try {
     await request("DELETE", `${TICKETS_API}/${id}`);
-    closeDetails();
-    await loadTickets();
+    await closeDetails();
     showMessage("list-message", `Ticket #${id} deleted.`, "ok");
   } catch (err) {
     showMessage("details-message", err.message, "error");
   }
 });
+
+$("back-link").addEventListener("click", (e) => {
+  if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  closeDetails(true);
+});
+$("refresh-btn").addEventListener("click", (e) => whileBusy(e.target, loadTickets));
+
+// The ticket in the address, or the list if there is none.
+function showView() {
+  const id = ticketFromUrl();
+  if (id) openTicket(id);
+  else closeDetails();
+}
+addEventListener("popstate", showView);
 
 if (isAdmin()) {
   try {
@@ -239,6 +263,5 @@ if (isAdmin()) {
     showMessage("list-message", err.message, "error");
   }
 }
-const initial = ticketFromUrl();
-if (initial) openTicket(initial);
-else loadTickets();
+if (ticketFromUrl()) openTicket(ticketFromUrl());
+else loadTickets();  // keeps the search words in the address

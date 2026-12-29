@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 
@@ -62,6 +62,33 @@ class EventResponse(BaseModel):
     detail: str
     actor_name: str | None
     created_at: datetime
+
+
+class AttentionItem(BaseModel):
+    """One ticket that waits for the person who asked. A ticket is listed once, with the most important reason."""
+
+    ticket_id: int
+    subject: str
+    kind: Literal[
+        "escalated", "new_message", "draft_ready", "waiting_acceptance", "unassigned", "needs_information"
+    ]
+    at: datetime
+
+
+class PendingDraft(BaseModel):
+    ticket_id: int
+    status: str
+    confidence: str | None
+    has_text: bool  # false when the AI found no answer, so there is nothing to send
+
+
+class OverviewResponse(BaseModel):
+    # From opening a ticket to the first message from support. null while no ticket has been answered.
+    first_response_hours: float | None
+    answered_tickets: int
+    attention: list[AttentionItem]  # newest first
+    attention_total: int
+    drafts: list[PendingDraft]  # always empty for customers
 
 
 class CustomerEventResponse(BaseModel):

@@ -1,74 +1,50 @@
 import {
-  $, AGENT_API, FINISHED, TICKETS_API, badge, clearMessage, dateTime, esc, hours, request, showMessage, statusBadge,
-  tiles, whileBusy,
+  $, AGENT_API, TICKETS_API, clearMessage, definitionList, hours, kpis, overview, request, session, showMessage,
+  skeletonCards, whileBusy,
 } from "../common.js";
+import { connectCards, createQueue, triage } from "../queue.js";
 
-const link = (t) => `<a href="index.html?ticket=${t.id}">#${t.id} ${esc(t.subject)}</a>`;
-const rows = (tickets, columns, html, empty) =>
-  tickets.map(html).join("") || `<tr><td colspan="${columns}" class="muted">${empty}</td></tr>`;
+let loaded = false;
+const queue = createQueue($("queue"), { onChange: load });
+connectCards($("kpis"), queue);
+$("greeting").textContent = `Welcome back, ${session()?.name || "agent"}`;
+$("kpis").innerHTML = skeletonCards(4);
 
 async function load() {
   clearMessage("page-message");
   try {
-    const [stats, tickets] = await Promise.all([
-      request("GET", `${AGENT_API}/dashboard`), request("GET", TICKETS_API),
+    const [stats, tickets, numbers] = await Promise.all([
+      request("GET", `${AGENT_API}/dashboard`), request("GET", TICKETS_API), overview(loaded),
     ]);
-    render(stats, tickets);
+    loaded = true;
+    render(stats, numbers);
+    queue.show({ tickets, drafts: numbers.drafts });
+    $("triage").innerHTML = triage(tickets);
   } catch (err) {
+    if (!loaded) $("kpis").innerHTML = "";
+    queue.fail("");
     showMessage("page-message", err.message, "error");
   }
 }
 
-function render(stats, tickets) {
-  $("performance").innerHTML = tiles([
-    ["Active tickets", stats.active],
-    ["Waiting for acceptance", stats.waiting_acceptance],
+function render(stats, numbers) {
+  $("kpis").innerHTML = kpis([
+    { image: "inbox", label: "My open queue", value: stats.active, note: "Active tickets", only: { status: "active" } },
+    { image: "alert", label: "Waiting for acceptance", value: stats.waiting_acceptance, note: "Press Accept to start", only: { owner: "waiting" } },
+    {
+      image: "spark", label: "AI drafts ready", value: numbers.drafts.filter(d => d.has_text).length,
+      note: "Waiting for you to check", only: { ai: "draft" },
+    },
+    { image: "clock", label: "Avg. first response", value: hours(numbers.first_response_hours), note: "On your tickets" },
+  ]);
+  $("performance").innerHTML = definitionList([
     ["Resolved or closed", stats.finished],
     ["Finished in the last 7 days", stats.finished_last_7_days],
     ["Average time to finish", hours(stats.average_resolution_hours)],
     ["Messages sent", stats.replies_sent],
   ]);
-  const active = tickets.filter(t => !FINISHED.includes(t.status));
-  const finished = tickets.filter(t => FINISHED.includes(t.status)).reverse();
-
-  $("waiting-rows").innerHTML = rows(active.filter(t => !t.accepted_at), 5, t => `
-    <tr>
-      <td>${link(t)}</td>
-      <td>${esc(t.customer_name)}</td>
-      <td>${statusBadge(t.status)}</td>
-      <td>${esc(dateTime(t.assigned_at))}</td>
-      <td><button type="button" class="small" data-accept="${t.id}">Accept</button></td>
-    </tr>`, "Nothing is waiting.");
-  $("active-rows").innerHTML = rows(active.filter(t => t.accepted_at), 5, t => `
-    <tr>
-      <td>${link(t)}</td>
-      <td>${esc(t.customer_name)}</td>
-      <td>${statusBadge(t.status)} ${t.escalated_at ? badge("Escalated", "warn") : ""}</td>
-      <td>${esc(t.priority)}</td>
-      <td>${esc(dateTime(t.updated_at))}</td>
-    </tr>`, "You have no tickets in work.");
-  $("finished-rows").innerHTML = rows(finished, 4, t => `
-    <tr>
-      <td>${link(t)}</td>
-      <td>${esc(t.customer_name)}</td>
-      <td>${statusBadge(t.status)}</td>
-      <td>${esc(dateTime(t.resolved_at))}</td>
-    </tr>`, "No finished tickets yet.");
 }
 
-$("waiting-rows").addEventListener("click", (e) => {
-  const button = e.target.closest("button[data-accept]");
-  if (!button) return;
-  whileBusy(button, async () => {
-    try {
-      await request("POST", `${AGENT_API}/tickets/${button.dataset.accept}/accept`);
-      await load();
-      showMessage("page-message", `Ticket #${button.dataset.accept} accepted.`, "ok");
-    } catch (err) {
-      showMessage("page-message", err.message, "error");
-    }
-  });
-});
 $("refresh-btn").addEventListener("click", (e) => whileBusy(e.target, load));
 
 load();

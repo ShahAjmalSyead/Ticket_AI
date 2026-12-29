@@ -9,6 +9,7 @@ from app.core.config import settings
 from app.core.migrations import init_database
 from app.core.security import create_token, hash_password, password_stamp
 from app.models.user import Role, User
+from app.repositories.reply_repository import ReplyRepository
 from app.repositories.user_repository import UserRepository
 from app.services.auth_service import AuthService
 from mcp_server.tools import SupportTools
@@ -310,6 +311,67 @@ def test_the_agent_dashboard_only_counts_their_own_tickets(team):
 
     other = team.http.get("/api/agent/dashboard", headers=team.omar).json()
     assert (other["assigned"], other["replies_sent"], other["average_resolution_hours"]) == (0, 0, None)
+
+
+def overview(team, person):
+    return team.http.get("/api/overview", headers=getattr(team, person)).json()
+
+
+def reasons(team, person):
+    return {i["ticket_id"]: i["kind"] for i in overview(team, person)["attention"]}
+
+
+def add_draft(ticket_id, **draft):
+    with TestingSession() as db:
+        ReplyRepository(db).add_pending(ticket_id, draft)
+
+
+def test_the_overview_needs_a_sign_in(team):
+    assert team.http.get("/api/overview").status_code == 401
+
+
+def test_the_overview_only_covers_tickets_the_person_can_open(team):
+    mine, other = open_ticket(team.http, team.ali), open_ticket(team.http, team.zoe)
+    assign(team, mine, "sara")
+    team.http.post(f"/api/tickets/{mine}/messages", json={"body": "Hello"}, headers=team.sara)
+    for ticket_id in (mine, other):
+        add_draft(ticket_id, status="answered", suggested_response="Try again", confidence="high")
+
+    assert reasons(team, "ali") == {mine: "new_message"} and reasons(team, "zoe") == {}
+    assert overview(team, "ali")["answered_tickets"] == 1
+    assert overview(team, "zoe")["first_response_hours"] is None
+    # Customers must not learn about AI drafts.
+    assert overview(team, "ali")["drafts"] == overview(team, "zoe")["drafts"] == []
+    assert [d["ticket_id"] for d in overview(team, "sara")["drafts"]] == [mine]
+    assert overview(team, "omar") == {
+        "first_response_hours": None, "answered_tickets": 0, "attention": [], "attention_total": 0, "drafts": [],
+    }
+    assert {d["ticket_id"] for d in overview(team, "admin")["drafts"]} == {mine, other}
+
+
+def test_the_overview_gives_the_most_important_reason_for_each_ticket(team):
+    ticket_id = open_ticket(team.http, team.ali)
+    url = f"/api/tickets/{ticket_id}"
+    assert reasons(team, "admin") == {ticket_id: "unassigned"}
+    assign(team, ticket_id, "sara")
+    assert reasons(team, "sara") == {ticket_id: "waiting_acceptance"} and reasons(team, "admin") == {}
+    team.http.post(f"/api/agent/tickets/{ticket_id}/accept", headers=team.sara)
+    assert reasons(team, "sara") == {}
+    add_draft(ticket_id, status="insufficient_evidence", suggested_response="No answer", confidence="low")
+    assert reasons(team, "sara") == {} and overview(team, "sara")["drafts"][0]["has_text"] is False
+    add_draft(ticket_id, status="needs_review", unverified_draft="Maybe", confidence="low")
+    assert reasons(team, "sara") == {ticket_id: "draft_ready"}
+    set_status(team, ticket_id, "Needs Information")
+    assert reasons(team, "ali") == {ticket_id: "needs_information"}
+    team.http.post(f"{url}/messages", json={"body": "Here it is"}, headers=team.ali)
+    assert reasons(team, "sara") == {ticket_id: "new_message"}
+    team.http.post(f"{url}/escalation", json={"reason": "Manager"}, headers=team.sara)
+    assert reasons(team, "sara") == {ticket_id: "escalated"}
+
+    set_status(team, ticket_id, "Resolved")
+    assert reasons(team, "sara") == reasons(team, "ali") == {} and overview(team, "sara")["drafts"] == []
+    team.http.post(f"{url}/messages", json={"body": "It is back"}, headers=team.ali)
+    assert reasons(team, "sara") == {ticket_id: "new_message"}
 
 
 # ---- Managing accounts ----

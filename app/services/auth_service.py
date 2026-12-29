@@ -48,9 +48,9 @@ class AuthService:
         # Checked after the password, so a stranger cannot learn what kind of account an email has.
         if portal is not None and (portal == "staff") != user.is_staff:
             raise WrongLoginOptionError(
-                "This is a staff account. Use Admin / Agent Login."
+                "This is a staff account. Use Admin Login."
                 if user.is_staff
-                else "This is a customer account. Use User Login."
+                else "This is a customer account. Use Log In."
             )
         return user
 

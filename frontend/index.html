@@ -12,96 +12,114 @@
   <header id="sidebar"></header>
 
   <main>
-    <div class="page-head">
-      <h1 id="page-title">All tickets</h1>
-      <p>Open a ticket to see its details, change its status and reply to the customer.</p>
+    <div id="list-view">
+      <div class="page-head">
+        <h1 id="page-title">All tickets</h1>
+        <p>Open a ticket to see its details, change its status and reply to the customer.</p>
+      </div>
+      <div id="list-message" class="message" role="status"></div>
+      <section>
+        <div class="section-head">
+          <h2>Tickets</h2>
+          <button class="secondary" id="refresh-btn" type="button">Refresh</button>
+        </div>
+        <div id="queue"></div>
+      </section>
     </div>
 
-    <section>
-      <div class="section-head">
-        <h2>Tickets</h2>
-        <label class="check"><input type="checkbox" id="escalated-only" /> Escalated only</label>
-        <button class="secondary" id="refresh-btn" type="button">Refresh</button>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>ID</th><th>Customer</th><th>Subject</th><th>Status</th><th>Agent</th><th>Category</th><th>Priority</th></tr>
-          </thead>
-          <tbody id="ticket-rows"></tbody>
-        </table>
-      </div>
-      <p id="no-escalated" class="muted" hidden>No ticket is waiting for a person.</p>
-      <p id="empty-note" class="muted" hidden>No tickets here yet. <a href="new-ticket.html">Create a ticket</a>.</p>
-      <div id="list-message" class="message" role="status"></div>
-    </section>
-
-    <section id="details" hidden>
-      <h2 id="details-title"></h2>
-      <dl id="details-body"></dl>
-      <div id="accept-box" class="callout" hidden>
-        <p>This ticket is assigned to you. Accept it to start working on it.</p>
-        <button id="accept-btn" type="button">Accept ticket</button>
-      </div>
-      <div class="actions">
-        <label>Status
-          <select id="status-select">
-            <option>Open</option>
-            <option>In Progress</option>
-            <option>Under Review</option>
-            <option>Needs Information</option>
-            <option>Resolved</option>
-            <option>Closed</option>
-          </select>
-        </label>
-        <button id="save-status-btn" type="button">Save status</button>
-        <label id="assign-box" hidden>Support agent
-          <select id="assign-select"></select>
-        </label>
-        <a class="button" id="analyze-link">Analyze with AI</a>
-        <a class="button" id="assist-link">Draft grounded reply</a>
-        <a class="button" id="workflow-link">Agent workflow</a>
-        <button id="delete-btn" class="danger" type="button">Delete ticket</button>
-      </div>
-      <div id="escalation" class="escalation">
-        <div id="escalated-info" hidden>
-          <strong>Escalated to a person</strong>
-          <p id="escalation-text"></p>
-          <button id="resolve-btn" type="button" class="small">Mark as handled</button>
+    <div id="details" hidden>
+      <div class="ticket-head">
+        <a id="back-link" class="back-link" href="index.html">Back to the tickets</a>
+        <h1 id="details-title"></h1>
+        <div class="buttons">
+          <a class="button secondary" id="analyze-link">Analyze with AI</a>
+          <a class="button secondary" id="assist-link">Draft grounded reply</a>
+          <a class="button secondary" id="workflow-link">Agent workflow</a>
         </div>
-        <form id="escalate-form" class="actions">
-          <label>Reason
-            <input name="reason" required maxlength="500" />
-          </label>
-          <button type="submit" id="escalate-btn">Escalate to a person</button>
-        </form>
       </div>
-      <div id="details-message" class="message" role="status"></div>
+      <div class="ticket-view">
+        <div>
+          <section>
+            <h2>Conversation with the customer</h2>
+            <div id="messages" class="thread"></div>
+            <div id="ai-draft"></div>
+            <form id="message-form">
+              <div id="draft-note" class="draft-note" hidden>
+                <span>You are using the AI draft. Check it first: sending it also approves the draft.</span>
+                <button type="button" class="link" id="drop-draft-btn">Stop using the draft</button>
+              </div>
+              <label>Reply to the customer (they see this on their ticket)
+                <textarea name="body" required maxlength="5000"></textarea>
+              </label>
+              <button type="submit" id="message-btn">Send reply</button>
+            </form>
+            <p id="closed-note" class="muted" hidden>This ticket is closed. Reopen it to write to the customer.</p>
+            <div id="conversation-message" class="message" role="status"></div>
+          </section>
 
-      <h3>Conversation with the customer</h3>
-      <div id="messages"></div>
-      <form id="message-form">
-        <label>Reply to the customer (they see this on their ticket)
-          <textarea name="body" required maxlength="5000"></textarea>
-        </label>
-        <button type="submit" id="message-btn">Send reply</button>
-      </form>
-      <p id="closed-note" class="muted" hidden>This ticket is closed. Reopen it to write to the customer.</p>
-      <div id="conversation-message" class="message" role="status"></div>
+          <section>
+            <h2>Internal notes (never shown to the customer)</h2>
+            <div id="notes"></div>
+            <form id="note-form">
+              <label>New note
+                <textarea name="text" required maxlength="2000"></textarea>
+              </label>
+              <button type="submit" id="note-btn" class="secondary">Add note</button>
+            </form>
+            <div id="note-message" class="message" role="status"></div>
+          </section>
 
-      <h3>Internal notes (never shown to the customer)</h3>
-      <div id="notes"></div>
-      <form id="note-form">
-        <label>New note
-          <textarea name="text" required maxlength="2000"></textarea>
-        </label>
-        <button type="submit" id="note-btn" class="secondary">Add note</button>
-      </form>
-      <div id="note-message" class="message" role="status"></div>
+          <section>
+            <h2>History</h2>
+            <ul id="timeline" class="timeline"></ul>
+          </section>
+        </div>
 
-      <h3>History</h3>
-      <ul id="timeline" class="timeline"></ul>
-    </section>
+        <aside>
+          <section>
+            <h2>Details</h2>
+            <div id="accept-box" class="callout" hidden>
+              <p>This ticket is assigned to you. Accept it to start working on it.</p>
+              <button id="accept-btn" type="button">Accept ticket</button>
+            </div>
+            <div class="actions">
+              <label>Status
+                <select id="status-select"></select>
+              </label>
+              <button id="save-status-btn" type="button">Save status</button>
+            </div>
+            <label id="assign-box" hidden>Support agent
+              <select id="assign-select"></select>
+            </label>
+            <div id="details-message" class="message" role="status"></div>
+            <dl id="details-body" class="meta"></dl>
+          </section>
+
+          <section>
+            <h2>AI analysis</h2>
+            <dl id="analysis-body" class="meta"></dl>
+            <p id="not-analyzed" class="muted" hidden>This ticket has not been analyzed yet.</p>
+          </section>
+
+          <section>
+            <h2>Escalation</h2>
+            <div id="escalated-info" class="callout attention" hidden>
+              <strong>Escalated to a person</strong>
+              <p id="escalation-text"></p>
+              <button id="resolve-btn" type="button" class="small">Mark as handled</button>
+            </div>
+            <form id="escalate-form">
+              <label>Reason
+                <input name="reason" required maxlength="500" />
+              </label>
+              <button type="submit" id="escalate-btn" class="secondary">Escalate to a person</button>
+            </form>
+          </section>
+
+          <button id="delete-btn" class="danger" type="button">Delete ticket</button>
+        </aside>
+      </div>
+    </div>
   </main>
 </body>
 </html>

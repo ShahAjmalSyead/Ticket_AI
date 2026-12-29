@@ -12,29 +12,44 @@
   <header id="sidebar"></header>
 
   <main>
-    <div class="page-head with-action">
+    <div class="page-head greeting">
       <div>
-        <h1>Admin dashboard</h1>
+        <h1 id="greeting">Admin dashboard</h1>
         <p>All ticket activity and accounts.</p>
       </div>
-      <a class="button" href="users.html?create=admin">Create Admin</a>
+      <div class="buttons">
+        <button class="secondary" id="refresh-btn" type="button">Refresh</button>
+        <a class="button" href="users.html?create=admin">Create Admin</a>
+      </div>
+    </div>
+
+    <div id="page-message" class="message" role="status"></div>
+    <div id="kpis" class="kpis"></div>
+
+    <div class="split">
+      <section>
+        <div class="section-head">
+          <h2>Ticket queue</h2>
+          <a href="index.html">All tickets</a>
+        </div>
+        <div id="queue"></div>
+      </section>
+      <div>
+        <section>
+          <h2>AI triage summary</h2>
+          <p class="muted">Active tickets, as the AI analysis sorted them.</p>
+          <div id="triage"></div>
+        </section>
+        <section>
+          <h2>Recent activity</h2>
+          <ul id="activity" class="timeline feed"></ul>
+        </section>
+      </div>
     </div>
 
     <section>
-      <div class="section-head">
-        <h2>Accounts</h2>
-        <a href="users.html">Manage accounts</a>
-      </div>
-      <div id="account-totals" class="tiles"></div>
-    </section>
-
-    <section>
-      <div class="section-head">
-        <h2>Tickets</h2>
-        <button class="secondary" id="refresh-btn" type="button">Refresh</button>
-      </div>
+      <h2>All tickets in numbers</h2>
       <div id="totals" class="tiles"></div>
-      <div id="page-message" class="message" role="status"></div>
     </section>
 
     <div class="columns">
@@ -46,15 +61,17 @@
         <h2>New tickets per day, last 14 days (UTC)</h2>
         <div id="per-day" class="day-chart"></div>
       </section>
-      <section>
-        <h2>By AI priority</h2>
-        <div id="by-priority"></div>
-      </section>
-      <section>
-        <h2>By AI category</h2>
-        <div id="by-category"></div>
-      </section>
     </div>
+
+    <section>
+      <h2>Work of each agent</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Agent</th><th>Active</th><th>Not accepted yet</th><th>Finished</th><th>Finished in 7 days</th><th>Average time to finish</th><th>Messages sent</th></tr></thead>
+          <tbody id="agent-rows"></tbody>
+        </table>
+      </div>
+    </section>
 
     <section>
       <div class="section-head">
@@ -76,32 +93,10 @@
 
     <section>
       <div class="section-head">
-        <h2>Unassigned tickets</h2>
-        <a href="index.html">All tickets</a>
+        <h2>Accounts</h2>
+        <a href="users.html">Manage accounts</a>
       </div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Ticket</th><th>Customer</th><th>Status</th><th>Created</th><th>Assign to</th></tr></thead>
-          <tbody id="unassigned-rows"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <section>
-      <div class="section-head">
-        <h2>Work of each agent</h2>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Agent</th><th>Active</th><th>Not accepted yet</th><th>Finished</th><th>Finished in 7 days</th><th>Average time to finish</th><th>Messages sent</th></tr></thead>
-          <tbody id="agent-rows"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <section>
-      <h2>Recent activity</h2>
-      <ul id="activity" class="timeline"></ul>
+      <div id="account-totals" class="tiles"></div>
     </section>
   </main>
 </body>

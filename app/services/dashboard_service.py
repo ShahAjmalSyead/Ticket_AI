@@ -1,4 +1,4 @@
-"""The numbers on the admin and agent dashboards."""
+"""The numbers on the dashboards, and the tickets that need attention."""
 
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -7,13 +7,17 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.activity import TicketMessage
+from app.models.reply import ReplyDraft
 from app.models.ticket import FINISHED_STATUSES, Ticket, TicketStatus
 from app.models.user import Role, User
 from app.models.workflow import WorkflowRun
 from app.repositories.activity_repository import ActivityRepository
+from app.repositories.ticket_repository import TicketRepository
+from app.services.ticket_service import TicketService
 
 DAYS = 14
 RECENT_EVENTS = 15
+ATTENTION_ITEMS = 20
 
 
 def _utc(value: datetime) -> datetime:
@@ -71,6 +75,70 @@ class DashboardService:
                 for e in ActivityRepository(self.db).recent_events(RECENT_EVENTS)
             ],
         }
+
+    def overview(self, user: User) -> dict:
+        """The same tickets that the user sees in their list, so nothing about other tickets can leak."""
+        tickets = {t.id: t for t in TicketService(TicketRepository(self.db)).list_for(user)}
+        first_reply = dict(
+            self.db.query(TicketMessage.ticket_id, func.min(TicketMessage.created_at))
+            .filter(TicketMessage.from_staff.is_(True))
+            .group_by(TicketMessage.ticket_id)
+        )
+        answered = [(t.created_at, first_reply[t.id]) for t in tickets.values() if t.id in first_reply]
+        drafts = self._pending_drafts(tickets) if user.is_staff else []
+        items = self._attention(user, tickets, {d["ticket_id"] for d in drafts if d["has_text"]})
+        return {
+            "first_response_hours": _average_hours(answered),
+            "answered_tickets": len(answered),
+            "attention": sorted(items, key=lambda i: i["at"], reverse=True)[:ATTENTION_ITEMS],
+            "attention_total": len(items),
+            "drafts": drafts,
+        }
+
+    def _pending_drafts(self, tickets: dict[int, Ticket]) -> list[dict]:
+        return [
+            {
+                "ticket_id": d.ticket_id,
+                "status": d.draft.get("status", ""),
+                "confidence": d.draft.get("confidence"),
+                "has_text": d.draft.get("status") != "insufficient_evidence"
+                and bool(d.draft.get("suggested_response") or d.draft.get("unverified_draft")),
+            }
+            for d in self.db.query(ReplyDraft).filter(ReplyDraft.status == "pending")
+            if d.ticket_id in tickets and tickets[d.ticket_id].status not in FINISHED_STATUSES
+        ]
+
+    def _attention(self, user: User, tickets: dict[int, Ticket], with_draft: set[int]) -> list[dict]:
+        newest = self.db.query(func.max(TicketMessage.id)).group_by(TicketMessage.ticket_id)
+        last_message = {
+            m.ticket_id: m
+            for m in self.db.query(TicketMessage).filter(TicketMessage.id.in_(newest))
+            if m.ticket_id in tickets and m.from_staff != user.is_staff  # the other side wrote last
+        }
+        items = []
+        for t in tickets.values():
+            message = last_message.get(t.id)
+            if t.status in FINISHED_STATUSES:
+                # Only a customer who writes again after the ticket was resolved needs an answer.
+                again = message and user.is_staff and t.resolved_at and _utc(message.created_at) > _utc(t.resolved_at)
+                reason = ("new_message", message.created_at) if again else None
+            elif user.is_staff and t.escalated_at:
+                reason = ("escalated", t.escalated_at)
+            elif message:
+                reason = ("new_message", message.created_at)
+            elif not user.is_staff:
+                reason = ("needs_information", t.updated_at) if t.status == TicketStatus.NEEDS_INFORMATION else None
+            elif t.id in with_draft:
+                reason = ("draft_ready", t.updated_at)
+            elif user.is_admin and t.assigned_to_id is None:
+                reason = ("unassigned", t.created_at)
+            elif not user.is_admin and t.accepted_at is None:
+                reason = ("waiting_acceptance", t.assigned_at or t.created_at)
+            else:
+                reason = None
+            if reason:
+                items.append({"ticket_id": t.id, "subject": t.subject, "kind": reason[0], "at": _utc(reason[1])})
+        return items
 
     def _workflows(self) -> dict:
         """How the AI agents did over all runs. Runs from before the counts were saved have no tool calls."""

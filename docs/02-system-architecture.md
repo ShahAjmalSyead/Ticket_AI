@@ -62,7 +62,7 @@ At startup, `init_database` in `app/core/migrations.py` creates missing tables a
 The frontend is plain HTML, CSS and JavaScript modules. There is no framework and no build step.
 
 - Each task has its own page (`frontend/*.html`) and its own script (`frontend/js/pages/*.js`).
-- `frontend/js/layout.js` draws the navigation on every page.
+- `frontend/js/layout.js` draws the sidebar and the top bar (search, notifications, role) on every page.
 - `frontend/js/common.js` holds shared helpers: API calls, reading streams, safe display of text, messages and the ticket picker.
 - Pages use the public API only. Everything a page does can also be done through the [API](07-api-documentation.md).
 

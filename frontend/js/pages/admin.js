@@ -1,35 +1,50 @@
 import {
-  $, ADMIN_API, FINISHED, METRICS_API, RUN_STATUS, TICKETS_API, agentOptions, badge, canTakeTickets, clearMessage, cost,
-  count, dateTime, esc, hours, percent, request, seconds, showMessage, statusBadge, tiles, whileBusy,
+  $, ADMIN_API, METRICS_API, RUN_STATUS, TICKETS_API, ago, badge, bars, canTakeTickets, clearMessage, cost, count,
+  dateTime, esc, hours, kpis, overview, percent, request, seconds, session, showMessage, skeletonCards, tiles, whileBusy,
 } from "../common.js";
+import { connectCards, createQueue, triage } from "../queue.js";
+
+let loaded = false;
+const queue = createQueue($("queue"), { onChange: load });
+connectCards($("kpis"), queue);
+$("greeting").textContent = `Welcome back, ${session()?.name || "admin"}`;
+$("kpis").innerHTML = skeletonCards(4);
 
 async function load() {
   clearMessage("page-message");
   try {
-    const [data, tickets, accounts, llm] = await Promise.all([
+    const [data, tickets, accounts, llm, numbers] = await Promise.all([
       request("GET", `${ADMIN_API}/dashboard`), request("GET", TICKETS_API), request("GET", `${ADMIN_API}/users`),
-      request("GET", METRICS_API),
+      request("GET", METRICS_API), overview(loaded),
     ]);
+    loaded = true;
+    renderCards(data, numbers);
+    queue.show({ tickets, drafts: numbers.drafts, agents: accounts.filter(canTakeTickets) });
+    $("triage").innerHTML = triage(tickets);
     render(data);
     renderWorkflows(data.workflows);
     renderUsage(llm);
     renderAccounts(accounts);
-    const agents = accounts.filter(canTakeTickets);
-    renderUnassigned(tickets.filter(t => !t.assigned_to_id && !FINISHED.includes(t.status)), agents);
   } catch (err) {
+    if (!loaded) $("kpis").innerHTML = "";
+    queue.fail("");
     showMessage("page-message", err.message, "error");
   }
 }
 
-// One bar per row. The number is always written out, so the bar length is never the only way to read it.
-function bars(items, empty = "No tickets yet.") {
-  const largest = Math.max(1, ...items.map(i => i.count));
-  return items.map(({ label, count }) => `
-    <div class="chart-row" title="${esc(label)}: ${count}">
-      <span>${esc(label)}</span>
-      <div class="chart-track">${count ? `<div class="chart-bar" style="width:${(count / largest) * 100}%"></div>` : ""}</div>
-      <strong>${count}</strong>
-    </div>`).join("") || `<p class="muted">${esc(empty)}</p>`;
+function renderCards(d, numbers) {
+  $("kpis").innerHTML = kpis([
+    { image: "inbox", label: "Open queue", value: d.active, note: `${d.escalated} escalated`, only: { status: "active" } },
+    { image: "unassigned", label: "Unassigned tickets", value: d.unassigned, note: "Active, without an agent", only: { owner: "none" } },
+    {
+      image: "spark", label: "AI drafts ready", value: numbers.drafts.filter(x => x.has_text).length,
+      note: "Waiting for a person to check", only: { ai: "draft" },
+    },
+    {
+      image: "clock", label: "Avg. first response", value: hours(numbers.first_response_hours),
+      note: `${numbers.answered_tickets} answered ticket${numbers.answered_tickets === 1 ? "" : "s"}`,
+    },
+  ]);
 }
 
 function dayChart(days) {
@@ -55,8 +70,6 @@ function render(d) {
     ["Customers", d.customers],
   ]);
   $("by-status").innerHTML = bars(d.by_status);
-  $("by-priority").innerHTML = bars(d.by_priority);
-  $("by-category").innerHTML = bars(d.by_category);
   $("per-day").innerHTML = dayChart(d.created_per_day);
   $("agent-rows").innerHTML = d.agents.map(a => `
     <tr>
@@ -71,7 +84,7 @@ function render(d) {
     `<tr><td colspan="7" class="muted">No support agents.</td></tr>`;
   $("activity").innerHTML = d.recent_activity.map(e => `
     <li><a href="index.html?ticket=${e.ticket_id}">Ticket #${e.ticket_id}</a>: ${esc(e.detail)}
-      <span class="muted">${e.actor_name ? `by ${esc(e.actor_name)}` : ""} · ${esc(dateTime(e.created_at))}</span></li>`).join("") ||
+      <small title="${esc(dateTime(e.created_at))}">${e.actor_name ? `${esc(e.actor_name)} · ` : ""}${esc(ago(e.created_at))}</small></li>`).join("") ||
     `<li class="muted">No activity recorded yet.</li>`;
 }
 
@@ -112,34 +125,6 @@ function renderAccounts(accounts) {
   ]);
 }
 
-function renderUnassigned(tickets, agents) {
-  $("unassigned-rows").innerHTML = tickets.map(t => `
-    <tr>
-      <td><a href="index.html?ticket=${t.id}">#${t.id} ${esc(t.subject)}</a></td>
-      <td>${esc(t.customer_name)}</td>
-      <td>${statusBadge(t.status)} ${t.escalated_at ? badge("Escalated", "warn") : ""}</td>
-      <td>${esc(dateTime(t.created_at))}</td>
-      <td><select data-ticket="${t.id}" aria-label="Assign ticket ${t.id}" ${agents.length ? "" : "disabled"}>
-        ${agentOptions(agents, null, agents.length ? "Choose an agent" : "No active agents")}
-      </select></td>
-    </tr>`).join("") || `<tr><td colspan="5" class="muted">Every active ticket has an agent.</td></tr>`;
-}
-
-$("unassigned-rows").addEventListener("change", async (e) => {
-  const select = e.target;
-  const agent = select.selectedOptions[0].textContent;
-  if (!select.value) return;
-  select.disabled = true;
-  try {
-    await request("PUT", `${ADMIN_API}/tickets/${select.dataset.ticket}/assignment`, { agent_id: Number(select.value) });
-    await load();
-    showMessage("page-message", `Ticket #${select.dataset.ticket} assigned to ${agent}.`, "ok");
-  } catch (err) {
-    select.disabled = false;
-    select.value = "";
-    showMessage("page-message", err.message, "error");
-  }
-});
 $("refresh-btn").addEventListener("click", (e) => whileBusy(e.target, load));
 
 load();

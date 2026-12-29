@@ -12,49 +12,37 @@
   <header id="sidebar"></header>
 
   <main>
-    <div class="page-head">
-      <h1>Agent dashboard</h1>
-      <p>The tickets assigned to you, and your own results.</p>
+    <div class="page-head greeting">
+      <div>
+        <h1 id="greeting">Agent dashboard</h1>
+        <p>The tickets assigned to you, and your own results.</p>
+      </div>
+      <button class="secondary" id="refresh-btn" type="button">Refresh</button>
     </div>
 
-    <section>
-      <div class="section-head">
-        <h2>My performance</h2>
-        <button class="secondary" id="refresh-btn" type="button">Refresh</button>
-      </div>
-      <div id="performance" class="tiles"></div>
-      <div id="page-message" class="message" role="status"></div>
-    </section>
+    <div id="page-message" class="message" role="status"></div>
+    <div id="kpis" class="kpis"></div>
 
-    <section>
-      <h2>Waiting for you to accept</h2>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Ticket</th><th>Customer</th><th>Status</th><th>Assigned</th><th></th></tr></thead>
-          <tbody id="waiting-rows"></tbody>
-        </table>
+    <div class="split">
+      <section>
+        <div class="section-head">
+          <h2>My ticket queue</h2>
+          <a href="index.html">Assigned tickets</a>
+        </div>
+        <div id="queue"></div>
+      </section>
+      <div>
+        <section>
+          <h2>AI triage summary</h2>
+          <p class="muted">Your active tickets, as the AI analysis sorted them.</p>
+          <div id="triage"></div>
+        </section>
+        <section>
+          <h2>My performance</h2>
+          <dl id="performance" class="meta"></dl>
+        </section>
       </div>
-    </section>
-
-    <section>
-      <h2>In work</h2>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Ticket</th><th>Customer</th><th>Status</th><th>Priority</th><th>Last update</th></tr></thead>
-          <tbody id="active-rows"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <section>
-      <h2>History</h2>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Ticket</th><th>Customer</th><th>Status</th><th>Finished</th></tr></thead>
-          <tbody id="finished-rows"></tbody>
-        </table>
-      </div>
-    </section>
+    </div>
   </main>
 </body>
 </html>
