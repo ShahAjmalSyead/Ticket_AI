@@ -28,7 +28,7 @@ ToolExecutor = Callable[[str, dict], dict]
 
 
 class TicketAIService:
-    """Provider-neutral ticket analysis: builds the prompt, runs tools, checks the answer.
+    """Provider-neutral AI work: ticket analysis, and any conversation that uses tools.
 
     The providers only send and receive messages. All the rules live here.
     """
@@ -54,14 +54,19 @@ class TicketAIService:
                 content=prompt.text.format(subject=subject, description=description),
             )
         ]
+        return parse_analysis(self.converse(messages, trace), _label(self.provider))
 
+    def converse(self, messages: list[ChatMessage], trace: Trace) -> str:
+        """Let the AI use the tools until it answers. Returns its answer. Adds each step to messages."""
         for round_number in range(MAX_TOOL_ROUNDS + 1):
             # After the last allowed round, no tools are offered, so the AI must answer.
             tools = self.tools if round_number < MAX_TOOL_ROUNDS else []
             turn = trace.chat(self.provider, messages, tools)
 
             if not turn.tool_calls:
-                return parse_analysis(turn.text, _label(self.provider))
+                if not turn.text or not turn.text.strip():
+                    raise AIProviderError(f"{_label(self.provider)} returned an invalid response")
+                return turn.text
 
             if not tools:
                 raise AIProviderError(f"{_label(self.provider)} returned an invalid response")

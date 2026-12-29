@@ -9,7 +9,7 @@ class TraceSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    operation: str  # analyze, assist, evaluation or connection_test
+    operation: str  # analyze, assist, chat, workflow, evaluation or connection_test
     ticket_id: int | None
     status: str
     provider: str | None

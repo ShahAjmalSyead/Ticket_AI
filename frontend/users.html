@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manage accounts | AI Customer Support Tickets</title>
+  <link rel="stylesheet" href="css/app.css" />
+  <script type="module" src="js/layout.js"></script>
+  <script type="module" src="js/pages/users.js"></script>
+</head>
+<body>
+  <header id="sidebar"></header>
+
+  <main>
+    <div class="page-head with-action">
+      <div>
+        <h1>Manage accounts</h1>
+        <p>Create admins, and edit, deactivate or delete any account except your own.</p>
+      </div>
+      <button type="button" id="create-admin-btn">Create Admin</button>
+    </div>
+
+    <div id="list-message" class="message" role="status"></div>
+
+    <section>
+      <h2>Admin accounts</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
+          <tbody id="admin-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>Users</h2>
+      <p class="muted">Users create their own accounts on the sign-in page.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Tickets</th><th>Created</th><th>Actions</th></tr></thead>
+          <tbody id="user-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <dialog id="account-dialog" aria-labelledby="dialog-title">
+      <h2 id="dialog-title"></h2>
+      <form id="account-form">
+        <label>Full name
+          <input name="full_name" required maxlength="100" autocomplete="off" />
+        </label>
+        <label>Email address
+          <input name="email" type="email" required autocomplete="off" />
+        </label>
+        <label><span id="password-label"></span>
+          <input name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" />
+        </label>
+        <label>Confirm password
+          <input name="confirm" type="password" maxlength="128" autocomplete="new-password" />
+        </label>
+        <label class="edit-only">Role
+          <select name="role"></select>
+        </label>
+        <label class="edit-only">Account status
+          <select name="status">
+            <option value="active">Active</option>
+            <option value="inactive">Inactive (cannot sign in)</option>
+          </select>
+        </label>
+        <p id="self-note" class="muted" hidden>You cannot change your own role or status. After changing your own password you sign in again.</p>
+        <div id="form-message" class="message" role="status"></div>
+        <div class="actions">
+          <button type="button" class="secondary" id="cancel-btn">Cancel</button>
+          <button type="submit" id="save-btn">Save</button>
+        </div>
+      </form>
+    </dialog>
+  </main>
+</body>
+</html>

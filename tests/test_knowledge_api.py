@@ -9,6 +9,8 @@ from app.core.database import Base
 from app.models.knowledge import KnowledgeChunk
 from app.repositories.knowledge_repository import KnowledgeRepository
 from app.services.knowledge_service import KnowledgeService
+from evaluation.offline import HashingEmbedder
+from tests.conftest import new_vectors
 
 SAMPLE_DIR = Path(__file__).resolve().parents[1] / "knowledge_base"
 
@@ -102,7 +104,7 @@ def test_deleting_a_document_deletes_its_chunks():
     )
     Base.metadata.create_all(bind=engine)
     db = sessionmaker(bind=engine)()
-    service = KnowledgeService(KnowledgeRepository(db))
+    service = KnowledgeService(KnowledgeRepository(db), new_vectors(), HashingEmbedder())
     text = "\n\n".join(f"Paragraph {i} " + "words " * 150 for i in range(6))
     document = service.upload("long.txt", text.encode(), "Long", "FAQ", "General")
     assert document.chunk_count > 1

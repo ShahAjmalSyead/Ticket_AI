@@ -13,8 +13,10 @@ Previous: [API documentation](07-api-documentation.md) | [Documentation home](RE
 ```mermaid
 erDiagram
     tickets ||--o{ reply_drafts : "has"
+    tickets ||--o{ ticket_messages : "has"
+    tickets ||--o{ ticket_events : "has"
+    users |o--o{ tickets : "is assigned"
     knowledge_documents ||--o{ knowledge_chunks : "is split into"
-    knowledge_chunks ||--o| knowledge_embeddings : "has"
     llm_providers ||--o{ llm_provider_configs : "offers"
 
     tickets {
@@ -43,17 +45,13 @@ erDiagram
         varchar document_type
         varchar category
         int chunk_count
+        varchar content_hash
     }
     knowledge_chunks {
         int id PK
         int document_id FK
         int chunk_index
         text content
-    }
-    knowledge_embeddings {
-        int chunk_id PK, FK
-        varchar model
-        json vector
     }
     llm_providers {
         int id PK
@@ -102,13 +100,35 @@ The diagram shows the main columns. All columns are listed below.
 | From | To | Type | When the parent is deleted |
 |---|---|---|---|
 | `reply_drafts.ticket_id` | `tickets.id` | Many to one | Drafts are deleted |
+| `ticket_messages.ticket_id`, `ticket_events.ticket_id`, `ticket_notes.ticket_id` | `tickets.id` | Many to one | They are deleted |
+| `tickets.assigned_to_id` | `users.id` | Many to one | The ticket becomes unassigned |
 | `knowledge_chunks.document_id` | `knowledge_documents.id` | Many to one | Passages are deleted |
-| `knowledge_embeddings.chunk_id` | `knowledge_chunks.id` | One to one | The vector is deleted |
 | `llm_provider_configs.provider` | `llm_providers.slug` | Many to one | Refused while models exist |
 
 ## Tables
 
 "Optional" means the column may be empty (`NULL`). All `id` columns are integers that count up. Times are stored with a time zone.
+
+### `users`
+
+| Column | Type | Optional | Description |
+|---|---|---|---|
+| `id` | INTEGER | No | Primary key |
+| `email` | VARCHAR(255) | No | Unique |
+| `full_name` | VARCHAR(100) | No | |
+| `password_hash` | VARCHAR(300) | No | PBKDF2-SHA256 with a random salt |
+| `role` | ENUM `role` | No | `CUSTOMER` (shown as User), `SUPPORT_AGENT` or `ADMIN` |
+| `is_active` | BOOLEAN | No | A deactivated account cannot sign in |
+| `is_service` | BOOLEAN | No | True for the account of the MCP tool server |
+| `created_at` | TIMESTAMPTZ | No | |
+
+### `ticket_messages`
+
+The conversation both sides see: `id`, `ticket_id`, `from_staff`, `author_id`, `author_name`, `body`, `created_at`.
+
+### `ticket_events`
+
+The history of a ticket: `id`, `ticket_id`, `kind` (`created`, `status`, `assigned`, `unassigned`, `accepted`), `detail`, `actor_id`, `actor_name`, `created_at`.
 
 ### `tickets`
 
@@ -119,7 +139,7 @@ The diagram shows the main columns. All columns are listed below.
 | `customer_email` | VARCHAR(255) | No | |
 | `subject` | VARCHAR(200) | No | |
 | `description` | TEXT | No | |
-| `status` | ENUM `ticketstatus` | No | Stored as `OPEN`, `IN_PROGRESS`, `RESOLVED`, `CLOSED`. The API shows `Open`, `In Progress`, `Resolved`, `Closed` |
+| `status` | ENUM `ticketstatus` | No | Stored as `OPEN`, `IN_PROGRESS`, `UNDER_REVIEW`, `NEEDS_INFORMATION`, `RESOLVED`, `CLOSED`. The API shows `Open`, `In Progress`, `Under Review`, `Needs Information`, `Resolved`, `Closed`. On PostgreSQL the two new values are added to the type at startup |
 | `category` | VARCHAR(20) | Yes | From the AI analysis |
 | `priority` | VARCHAR(20) | Yes | From the AI analysis |
 | `sentiment` | VARCHAR(20) | Yes | From the AI analysis |
@@ -128,6 +148,10 @@ The diagram shows the main columns. All columns are listed below.
 | `suggested_response` | TEXT | Yes | First draft from the analysis, not checked |
 | `escalated_at` | TIMESTAMPTZ | Yes | Set while the ticket waits for a person |
 | `escalation_reason` | VARCHAR(500) | Yes | |
+| `owner_id` | INTEGER | Yes | The customer account that opened the ticket. Empty if staff recorded it |
+| `assigned_to_id` | INTEGER | Yes | The support agent working on it |
+| `assigned_at`, `accepted_at` | TIMESTAMPTZ | Yes | When it was assigned, and when that agent accepted it |
+| `resolved_at` | TIMESTAMPTZ | Yes | When it was resolved or closed. Emptied if it is reopened. Tickets finished before this column existed have none |
 | `created_at`, `updated_at` | TIMESTAMPTZ | No | |
 
 ### `reply_drafts`
@@ -143,6 +167,7 @@ The diagram shows the main columns. All columns are listed below.
 | `review_note` | TEXT | Yes | Note from a rejection |
 | `created_at` | TIMESTAMPTZ | No | |
 | `reviewed_at` | TIMESTAMPTZ | Yes | |
+| `sent_at` | TIMESTAMPTZ | Yes | When the approved text was sent to the customer. Empty if it was only approved |
 
 ### `knowledge_documents`
 
@@ -154,7 +179,9 @@ The diagram shows the main columns. All columns are listed below.
 | `document_type` | VARCHAR(30) | No | |
 | `category` | VARCHAR(20) | No | |
 | `chunk_count` | INTEGER | No | Number of passages |
+| `content_hash` | VARCHAR(64) | Yes | Fingerprint of the text, indexed. Finds a second upload of the same text |
 | `created_at` | TIMESTAMPTZ | No | |
+| `updated_at` | TIMESTAMPTZ | Yes | Last update |
 
 ### `knowledge_chunks`
 
@@ -165,13 +192,20 @@ The diagram shows the main columns. All columns are listed below.
 | `chunk_index` | INTEGER | No | Position in the document, from 0 |
 | `content` | TEXT | No | The passage |
 
-### `knowledge_embeddings`
+### ChromaDB: the vectors
 
-| Column | Type | Optional | Description |
-|---|---|---|---|
-| `chunk_id` | INTEGER | No | Primary key, and foreign key to `knowledge_chunks` |
-| `model` | VARCHAR(100) | No | The embedder, `local-hashing-512` |
-| `vector` | JSON | No | 512 numbers |
+The vectors are not in PostgreSQL. ChromaDB keeps them in the folder `CHROMA_PATH`, in one collection for each embedding model and size, for example `knowledge-gemini-embedding-2-768`. So vectors of different models are never mixed. The collection also stores the name of the model and the number of dimensions. It compares by cosine similarity.
+
+| Part of an entry | Content |
+|---|---|
+| ID | `chunk-` and the ID from `knowledge_chunks`. Saving a passage again replaces its entry |
+| Vector | 768 numbers from Gemini |
+| Document | The text of the passage |
+| Metadata | `chunk_id`, `document_id`, `chunk_index`, `title`, `filename`, `document_type`, `category`, `content_hash` |
+
+PostgreSQL is the source of truth. `python scripts/migrate_to_chroma.py` makes ChromaDB match it again, at any time.
+
+Databases from an older version also have the table `knowledge_embeddings` with the earlier vectors. It is no longer used. See [Tables and upgrades](04-installation-and-setup.md#47-tables-and-upgrades).
 
 ### `llm_providers`
 
@@ -254,7 +288,7 @@ The current price of each model. The pair of `provider` and `model` is unique.
 
 ```mermaid
 flowchart LR
-    U["Upload"] --> KD[("knowledge_documents<br/>knowledge_chunks<br/>knowledge_embeddings")]
+    U["Upload"] --> KD[("knowledge_documents<br/>knowledge_chunks<br/>and ChromaDB")]
     T["New ticket"] --> TK[("tickets")]
     TK --> AN["Analysis"] --> TK
     KD --> AN

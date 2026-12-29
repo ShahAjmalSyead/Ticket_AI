@@ -235,7 +235,12 @@ def test_an_existing_prompt_version_is_never_edited():
         for name, versions in PROMPTS.items()
         for version, prompt in versions.items()
     }
-    assert wording == {"ticket_analysis@v1": "5910a1f7d9f7d356", "grounded_support@v1": "4e21e59d5e0df4d7"}
+    assert wording == {
+        "ticket_analysis@v1": "5910a1f7d9f7d356",
+        "grounded_support@v1": "4e21e59d5e0df4d7",
+        "support_chat_customer@v1": "dbbfe1f62ab19a94",
+        "support_chat_staff@v1": "dbf37e6574a90a8b",
+    }
 
 
 def test_a_recorded_prompt_version_can_be_looked_up(client):

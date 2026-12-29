@@ -4,6 +4,7 @@ from typing import Any
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.models.ticket import Ticket
 from app.models.trace import EvaluationRun, LLMTrace
 
 logger = logging.getLogger(__name__)
@@ -40,10 +41,18 @@ class TraceRepository:
     def get(self, trace_id: int) -> LLMTrace | None:
         return self.db.get(LLMTrace, trace_id)
 
-    def find(self, limit: int, offset: int = 0, **filters: Any) -> list[LLMTrace]:
-        """Newest first. Filters that are None are ignored."""
+    def is_for_agent(self, trace: LLMTrace, agent_id: int) -> bool:
+        """Whether the trace belongs to a ticket assigned to this agent."""
+        ticket = self.db.get(Ticket, trace.ticket_id) if trace.ticket_id is not None else None
+        return ticket is not None and ticket.assigned_to_id == agent_id
+
+    def find(self, limit: int, offset: int = 0, agent_id: int | None = None, **filters: Any) -> list[LLMTrace]:
+        """Newest first. Filters that are None are ignored. agent_id keeps only that agent's tickets."""
         wanted = {name: value for name, value in filters.items() if value is not None}
         query = self.db.query(LLMTrace).filter_by(**wanted)
+        if agent_id is not None:
+            own = self.db.query(Ticket.id).filter(Ticket.assigned_to_id == agent_id)
+            query = query.filter(LLMTrace.ticket_id.in_(own))
         return query.order_by(LLMTrace.id.desc()).offset(offset).limit(limit).all()
 
     def all(self) -> list[LLMTrace]:

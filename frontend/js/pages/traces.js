@@ -4,7 +4,7 @@ import {
 } from "../common.js";
 
 const PAGE_SIZE = 50;
-const OPERATIONS = { analyze: "Ticket analysis", assist: "Grounded reply", evaluation: "Evaluation", connection_test: "Connection test" };
+const OPERATIONS = { analyze: "Ticket analysis", assist: "Grounded reply", chat: "Support chat", workflow: "Agent workflow", evaluation: "Evaluation", connection_test: "Connection test" };
 const STEPS = { retrieval: "Retrieval", rerank: "Reranking", generation: "AI answer", tool: "Tool call" };
 const SCORES = {
   context_relevance: "Context relevance", relevance: "Answer relevance", faithfulness: "Faithfulness", correctness: "Correctness",
@@ -154,11 +154,12 @@ function stepText(span) {
     return [
       span.cache_hit ? "From the cache" : span.chunks_searched === undefined ? "" : `${count(span.chunks_searched)} passages searched`,
       `${span.candidates} kept`,
-      filters.length ? `Only ${filters.join(", ")}` : "",
+      span.semantic === false ? "Only keywords: search by meaning was not available" : "",
+      filters.length ? `Only ${filters.flat().join(", ")}` : "",
     ].filter(Boolean).join(" · ");
   }
   if (span.name === "rerank") {
-    return span.reranked === undefined ? "" : span.reranked ? `${span.reranked} passages reranked` : "Nothing to rerank";
+    return span.reranked === undefined ? "" : span.reranked ? `${span.reranked} passages ranked` : "Nothing to rank";
   }
   if (span.name === "tool") return span.tool;
   if (span.name === "generation") {
@@ -180,7 +181,7 @@ function passagesHtml(passages) {
   return `
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Document</th><th>Passage</th><th>Keyword</th><th>Vector</th><th>Words matched</th><th>Rerank</th><th>Use</th></tr></thead>
+        <thead><tr><th>Document</th><th>Passage</th><th>Keyword</th><th>Meaning</th><th>Words matched</th><th>Combined</th><th>Use</th></tr></thead>
         <tbody>${passages.map(p => `
           <tr>
             <td>${esc(p.filename)}</td>

@@ -20,12 +20,12 @@ from app.integrations.base import AIProvider, ProviderTurn
 from app.repositories.knowledge_repository import KnowledgeRepository
 from app.repositories.trace_repository import TraceRepository
 from app.services.cache import MemoryCache
-from app.services.embeddings import LocalHashingEmbedder
 from app.services.evaluation_service import REPORTS_DIR, RAGEvaluator, load_dataset
 from app.services.grounded_assist_service import GroundedAssistService
 from app.services.knowledge_service import KnowledgeService
 from app.services.retrieval import HybridRetriever
 from app.services.sample_knowledge import KNOWLEDGE_BASE_DIR, SAMPLE_DOCUMENTS
+from evaluation.offline import HashingEmbedder, temporary_vectors
 
 EXAMPLES_FILE = Path(__file__).parent / "datasets" / "example_answers.json"
 
@@ -64,16 +64,17 @@ def run_examples() -> list[dict]:
     examples = json.loads(EXAMPLES_FILE.read_text(encoding="utf-8"))["examples"]
     cases = {case.id: case for case in load_dataset()[1]}
     engine = create_engine("sqlite://")
+    embedder = HashingEmbedder()
     Base.metadata.create_all(engine)
     try:
-        with Session(engine) as db:
+        with Session(engine) as db, temporary_vectors(embedder) as vectors:
             cache = MemoryCache()
             knowledge = KnowledgeRepository(db)
-            service = KnowledgeService(knowledge)
+            service = KnowledgeService(knowledge, vectors, embedder)
             for filename, (title, document_type, category) in SAMPLE_DOCUMENTS.items():
                 data = (KNOWLEDGE_BASE_DIR / filename).read_bytes()
                 service.upload(filename, data, title, document_type, category)
-            retriever = HybridRetriever(knowledge, LocalHashingEmbedder(), cache)
+            retriever = HybridRetriever(knowledge, vectors, embedder, cache)
 
             scored = []
             for example in examples:
@@ -94,7 +95,8 @@ def to_markdown(scored: list[dict]) -> str:
         "# Evaluation examples",
         "",
         "Made by `python -m evaluation.examples`. The replies are hand-written, not real model output.",
-        "Search, checks and scores are the real ones, on the sample documents.",
+        "Search, checks and scores are the real ones, on the sample documents. The vectors are the offline",
+        "ones, which compare words and not meaning, so that no AI is called.",
     ]
     for item in scored:
         example, result = item["example"], item["result"]

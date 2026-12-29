@@ -39,6 +39,29 @@
       <div id="page-message" class="message" role="status"></div>
     </section>
 
+    <dialog id="edit-dialog" aria-labelledby="edit-title">
+      <form id="edit-form">
+        <h2 id="edit-title">Update document</h2>
+        <label>New file (optional)
+          <input name="file" type="file" accept=".pdf,.txt,.md,.markdown" />
+        </label>
+        <label>Title
+          <input name="title" required maxlength="200" />
+        </label>
+        <label>Document type
+          <select name="document_type" id="edit-type"></select>
+        </label>
+        <label>Category
+          <select name="category" id="edit-category"></select>
+        </label>
+        <div id="edit-message" class="message" role="status"></div>
+        <div class="actions">
+          <button type="button" class="secondary" id="edit-cancel">Cancel</button>
+          <button type="submit" id="edit-save">Save</button>
+        </div>
+      </form>
+    </dialog>
+
     <section>
       <h2>Indexed documents</h2>
       <div class="table-wrap">

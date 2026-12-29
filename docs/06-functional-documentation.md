@@ -17,6 +17,8 @@ This document explains what each feature does and how it works inside. For steps
 | [6.9 Traces and usage metrics](#69-traces-and-usage-metrics) | Request traces, Usage metrics |
 | [6.10 Reliability](#610-reliability) | None: works in the background |
 | [6.11 Cost tracking](#611-cost-tracking) | Usage metrics, Request traces, AI providers |
+| [6.12 Support chatbot](#612-support-chatbot) | Support chat |
+| [6.13 Admin dashboard](#613-admin-dashboard) | Overview |
 
 ## 6.1 Ticket management
 
@@ -29,7 +31,7 @@ This document explains what each feature does and how it works inside. For steps
 | **Code** | `app/api/tickets.py`, `ticket_service.py`, `ticket_repository.py` |
 | **API** | [Tickets](07-api-documentation.md#tickets) |
 
-**How it works.** A new ticket has the status `Open`. An agent can set it to `In Progress`, `Resolved` or `Closed`, in any order. The AI never changes the status. Deleting a ticket also deletes its reply drafts and cannot be undone. Its traces stay, because they hold no customer text.
+**How it works.** A new ticket has the status `Open`. An agent can set it to `In Progress`, `Under Review`, `Needs Information`, `Resolved` or `Closed`, in any order. `Under Review` means someone is checking the ticket; `Needs Information` means the team is waiting for the customer to reply. Customers see the status of their own tickets. The AI never changes the status. Deleting a ticket also deletes its reply drafts and cannot be undone. Its traces stay, because they hold no customer text.
 
 **Workflow:** New ticket → Create ticket → analyze it, or draft a reply → change the status as work proceeds.
 
@@ -78,7 +80,7 @@ The **first draft is not checked** against the company documents. The pages say 
 **How it works**
 
 1. **Search.** The subject and description are used to [search the documents](#how-search-works). The best passages are kept (`RETRIEVAL_TOP_K`, 4 by default).
-2. **Evidence check.** A passage counts as a source only if it holds at least 20% of the ticket's key words, and at least two of them (or the only one, if the ticket has just one).
+2. **Evidence check.** A passage counts as a source if it is close enough in meaning (`EMBEDDING_MIN_SIMILARITY`), even when it shares no word with the ticket. It also counts if it holds at least 20% of the ticket's key words, and at least two of them (or the only one, if the ticket has just one). Whether the sources really answer the ticket is decided by the AI and the checks below.
 3. **Writing.** The AI gets the ticket and the numbered sources, using the prompt `grounded_support@v1`. It must answer in JSON and mark sources as `[S1]`, `[S2]`. Unreadable JSON is asked for once more.
 4. **Checks.** The reply is verified only if all of these are true:
    - at least one passage counted as a source, and the AI says the sources answer the ticket
@@ -130,8 +132,8 @@ stateDiagram-v2
 - Each draft is reviewed once. If two agents act at the same moment, only the first decision is saved.
 - The original AI draft is kept next to the approved text.
 - The fixed "could not find a confident answer" note cannot be approved. The agent must write a reply.
-- Approving only records the decision. **Nothing is sent.** The agent copies the text into the company's own email or chat tool.
-- The agent's name is typed in and is not verified, because the application has no login.
+- **Approve and send to customer** also puts the text in the conversation on the ticket. **Approve only** records the decision and sends nothing.
+- The agent's name is typed in, so it is not proof of who reviewed the draft.
 
 ## 6.5 Escalation
 
@@ -160,7 +162,7 @@ A ticket that is already waiting keeps its first reason. It stays on the list un
 | **Why** | Grounded replies need trusted sources |
 | **Input** | A PDF, TXT or Markdown file up to 5 MB, a title, a type and a category |
 | **Output** | Searchable passages |
-| **Code** | `knowledge_service.py`, `text_extraction.py`, `chunking.py`, `embeddings.py`, `retrieval.py` |
+| **Code** | `knowledge_service.py`, `text_extraction.py`, `chunking.py`, `gemini_embedder.py`, `vector_repository.py`, `retrieval.py` |
 | **API** | [Knowledge base](07-api-documentation.md#knowledge-base) |
 
 **Document types:** FAQ, Troubleshooting, Policy, Product Doc, Resolved Ticket.
@@ -170,21 +172,30 @@ A ticket that is already waiting keeps its first reason. It stays on the list un
 
 ```mermaid
 flowchart LR
-    A["File"] --> B["Read the text"] --> C["Split into passages<br/>up to 800 characters,<br/>100 overlapping"] --> D["Create a vector<br/>for each passage"] --> E[("Save")]
+    A["File"] --> B["Read the text"] --> C["Split into passages<br/>up to 800 characters,<br/>100 overlapping"] --> D["Gemini creates a vector<br/>for each passage"] --> E[("ChromaDB: vectors<br/>PostgreSQL: text")]
 ```
 
-Text files must be UTF-8. Password-protected PDFs and files without readable text, such as scanned pages, are refused. A document cannot be edited: delete it and upload the new version.
+Text files must be UTF-8. Password-protected PDFs and files without readable text, such as scanned pages, are refused.
+
+- **All or nothing.** If Gemini or ChromaDB fails, the document is not saved and the page says why.
+- **No duplicates.** A file with the same text as a stored document is refused, whatever its name. The search also shows the same text only once.
+- **Update** replaces the file, the details, or both. The document keeps its ID, and only changed passages get new vectors.
+- **Delete** removes the passages and their vectors.
 
 ### How search works
 
 1. **Rewrite the query.** Common words are removed and word endings are trimmed, so "charged" and "charge" match. Related words are added from a fixed list, for example "payment" for "charged".
 2. **Filter** by category and document type, if chosen.
-3. **Rank twice:** by keywords (BM25) and by vectors (cosine similarity).
-4. **Combine** both rankings with reciprocal rank fusion, and keep the best 20.
-5. **Rerank** those by how many of the question's own key words they hold.
-6. **Return** the best passages, each with its document.
+3. **Search by meaning.** Gemini turns the original question into a vector, and ChromaDB returns the 20 closest passages. Those below `EMBEDDING_MIN_SIMILARITY` do not count.
+4. **Search by keywords** (BM25), with the rewritten query.
+5. **Combine.** The strength of the meaning counts for 80% and the strength of the shared words for 20%. A passage needs only one of the two.
+6. **Return** the best passages, those that may be used as a source first, each with its document.
 
-No AI provider is used for search. Because it matches words, it can miss a question that uses completely different words from the document.
+If Gemini or ChromaDB does not answer, the search uses keywords only. The Search page and the trace then say so, and the result is not cached.
+
+On 15 questions that use other words than the documents, this search has the right passage in the top four every time; the earlier search managed 9. See [the comparison](../evaluation/reports/retrieval_comparison.md).
+
+**Known limit:** a question about something else can still be slightly similar to a passage. The AI then gets passages that do not answer it, and has to decline.
 
 ### Search cache
 
@@ -194,7 +205,7 @@ No AI provider is used for search. Because it matches words, it can miss a quest
 | AI replies and analyses | No |
 | Ticket text, customer details, API keys | Never. The question is only part of a hashed key |
 
-Any upload or deletion changes the cache key, so outdated results are not used. The cache is in the server's memory (up to 1,000 entries), or in Redis when `REDIS_URL` is set.
+Any upload, update or deletion changes the cache key, so outdated results are not used. The cache is in the server's memory (up to 1,000 entries), or in Redis when `REDIS_URL` is set.
 
 ## 6.7 AI provider management
 
@@ -252,7 +263,7 @@ The page shows only the overall average of all runs and refreshes itself every 1
 
 | | |
 |---|---|
-| **What it does** | Records every analysis, grounded reply and evaluation question |
+| **What it does** | Records every analysis, grounded reply, chat answer, workflow AI call and evaluation question |
 | **Why** | Finds the cause of errors, slow answers and high cost |
 | **Input** | Automatic |
 | **Output** | One trace per request, and totals |
@@ -261,8 +272,8 @@ The page shows only the overall average of all runs and refreshes itself every 1
 
 | Step in a trace | What is recorded |
 |---|---|
-| Retrieval | Passages searched and kept, filters, whether the cache was used, a fingerprint of the query |
-| Reranking | Each passage's document and scores, and whether it was given to the AI and cited |
+| Retrieval | Passages searched and kept, filters, whether the cache was used, whether search by meaning was available, a fingerprint of the query |
+| Ranking | Each passage's document and scores, and whether it was given to the AI and cited |
 | Tool call | The name of the tool |
 | AI answer | Provider, model, tokens, cost, and failed tries |
 
@@ -340,3 +351,40 @@ Total cost  = input cost + output cost
 - A call that failed has no cost, because the provider's error does not report tokens. The bill can still include it.
 - Requests from before this feature have no split into input and output cost.
 - A model saved with its own base URL uses the price of its provider.
+
+## 6.12 Support chatbot
+
+| | |
+|---|---|
+| **What it does** | Answers questions about tickets and help documents, and prepares changes |
+| **Who** | Every signed-in person. What it can see depends on the role |
+| **Code** | `chat_service.py`, `app/api/chat.py`, `prompts.py` |
+| **API** | [POST /api/chat](07-api-documentation.md#support-chatbot) |
+
+| | Customer | Support agent | Administrator |
+|---|---|---|---|
+| Tickets it can read | Their own | Assigned to them | All |
+| Internal notes, priority, workflow runs | No | Yes | Yes |
+| Documents it can search | FAQ and Product Doc | All | All |
+| Changes it can prepare | New ticket, message to support | Status, internal note | Status, internal note |
+
+- **It cannot change anything.** It prepares one change, the page shows it, and the person presses the button or
+  **Cancel**. The page then calls the normal endpoint, which checks the permissions again.
+- **The tools decide what it can see, not the prompt.** Each tool uses the permissions of the person who is chatting.
+  So a trick question cannot open somebody else's ticket.
+- **Limits:** 3 rounds of tools for each answer, 2000 characters for each message, the last 20 messages, and the
+  same rate limit as the other AI features.
+- **Privacy:** email addresses, long numbers and passwords are removed before text goes to the AI. The conversation
+  is not stored on the server. The trace holds numbers and tool names only.
+- **An FAQ or Product Doc can be quoted to customers.** Upload internal documents as another type.
+
+## 6.13 Admin dashboard
+
+| Part | Numbers | Source |
+|---|---|---|
+| Tickets | Totals, status, priority, category, new per day, work of each agent | `tickets` table |
+| AI agent workflow | Runs by status, decisions, time to finish, tool calls and how many worked | `workflow_runs` table |
+| AI usage | Requests, failures, speed, tokens and cost of all AI features | `llm_traces` table |
+
+Runs that finished before these numbers were added count in the totals. Their decisions and tool calls are added when somebody
+opens the run on the **Agent workflow** page.

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent dashboard | AI Customer Support Tickets</title>
+  <link rel="stylesheet" href="css/app.css" />
+  <script type="module" src="js/layout.js"></script>
+  <script type="module" src="js/pages/agent.js"></script>
+</head>
+<body>
+  <header id="sidebar"></header>
+
+  <main>
+    <div class="page-head greeting">
+      <div>
+        <h1 id="greeting">Agent dashboard</h1>
+        <p>The tickets assigned to you, and your own results.</p>
+      </div>
+      <button class="secondary" id="refresh-btn" type="button">Refresh</button>
+    </div>
+
+    <div id="page-message" class="message" role="status"></div>
+    <div id="kpis" class="kpis"></div>
+
+    <div class="split">
+      <section>
+        <div class="section-head">
+          <h2>My ticket queue</h2>
+          <a href="index.html">Assigned tickets</a>
+        </div>
+        <div id="queue"></div>
+      </section>
+      <div>
+        <section>
+          <h2>AI triage summary</h2>
+          <p class="muted">Your active tickets, as the AI analysis sorted them.</p>
+          <div id="triage"></div>
+        </section>
+        <section>
+          <h2>My performance</h2>
+          <dl id="performance" class="meta"></dl>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

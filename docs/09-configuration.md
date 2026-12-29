@@ -12,8 +12,9 @@ Previous: [Database documentation](08-database-documentation.md) | [Documentatio
 **The server refuses to start when:**
 
 - `DATABASE_URL` is missing
-- `.env` holds a name the application does not know
 - a number setting is empty or not a number. To use the default, delete the line
+
+A name the application does not know is ignored, so check the spelling if a setting has no effect.
 
 ## Database
 
@@ -30,7 +31,7 @@ These are used when no saved model is in use on the AI providers page. A saved m
 | Variable | Required | Default | Purpose | Example |
 |---|---|---|---|---|
 | `LLM_PROVIDER` | No | `gemini` | `gemini`, `openai` or `anthropic`. Groq and others are set up on the page or through the API | `gemini` |
-| `GEMINI_API_KEY` | If Gemini is used from `.env` | Empty | Gemini key | `YOUR_GEMINI_API_KEY` |
+| `GEMINI_API_KEY` | **For uploads and search by meaning**, and if Gemini is used from `.env` | Empty | Gemini key | `YOUR_GEMINI_API_KEY` |
 | `GEMINI_MODEL` | No | `gemini-3.5-flash-lite` | Gemini model | `gemini-3.5-flash-lite` |
 | `OPENAI_API_KEY` | If OpenAI is used from `.env` | Empty | OpenAI key | `YOUR_OPENAI_API_KEY` |
 | `OPENAI_MODEL` | No | `gpt-4.1-mini` | OpenAI model. The default is due to shut down on January 14, 2027 | `gpt-6.2-sol` |
@@ -50,6 +51,29 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 ```
 
 **Keep a backup, separate from the database.** If this key is lost or changed, saved API keys cannot be read and must be entered again. See [Troubleshooting](14-troubleshooting.md#ai-providers).
+
+## Sign-in
+
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `SECRET_KEY` | No, but recommended | A random key for each start | Signs the sign-in tokens. Without it, everybody has to sign in again after a restart |
+| `ACCESS_TOKEN_HOURS` | No | `12` | How long a sign-in lasts |
+
+Create a key with `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+
+## MCP tool server
+
+Needed for the changes of the [agent workflow](16-agent-workflow.md). The application and the tool server read the same `.env`.
+
+| Variable | Required | Default | Read by | Purpose |
+|---|---|---|---|---|
+| `MCP_SERVER_TOKEN` | For the workflow | Empty | Both | Shared secret. The tool server does not start without it |
+| `MCP_SERVER_URL` | No | `http://127.0.0.1:8765/mcp` | Application | Where the tool server listens |
+| `MCP_TIMEOUT_SECONDS` | No | `10` | Application | Longest wait for one tool call |
+| `MCP_SERVICE_EMAIL`, `MCP_SERVICE_PASSWORD` | For the workflow | Empty | Tool server | Its own account, made with `scripts/create_staff.py --service` |
+| `MCP_BACKEND_URL` | No | `http://127.0.0.1:8000` | Tool server | The application it calls |
+| `MCP_BACKEND_TIMEOUT_SECONDS` | No | `10` | Tool server | Longest wait for the application |
+| `MCP_HOST`, `MCP_PORT` | No | `127.0.0.1`, `8765` | Tool server | Its address. After a change, also change `MCP_SERVER_URL` |
 
 ## Reliability
 
@@ -76,7 +100,13 @@ When a backup is used, the ticket text is sent to that provider too.
 | Variable | Required | Default | Purpose |
 |---|---|---|---|
 | `RETRIEVAL_TOP_K` | No | `4` | Passages considered for each grounded reply |
-| `EMBEDDING_BATCH_SIZE` | No | `64` | Passages processed at once during an upload |
+| `EMBEDDING_BATCH_SIZE` | No | `64` | Passages sent to Gemini at once during an upload |
+| `EMBEDDING_MODEL` | No | `gemini-embedding-2` | Gemini model that makes the vectors. The question format is made for this model |
+| `EMBEDDING_DIMENSIONS` | No | `768` | Numbers per vector |
+| `EMBEDDING_MIN_SIMILARITY` | No | `0.56` | Similarity from which a passage counts as related. Higher: fewer unrelated passages, but more reworded questions are missed |
+| `CHROMA_PATH` | No | `chroma_data` | Folder of ChromaDB. A relative path starts at the project folder. Use a folder that is not synchronised by OneDrive or Dropbox |
+
+After a change of `EMBEDDING_MODEL` or `EMBEDDING_DIMENSIONS`, stop the server and run `python scripts/migrate_to_chroma.py`. For another model, also measure `EMBEDDING_MIN_SIMILARITY` again with `python -m evaluation.compare_retrieval`. Requests to Gemini use the time limit and retries set for the AI provider.
 
 ## Cost tracking
 

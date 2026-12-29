@@ -1,16 +1,16 @@
 # 15. Future Improvements
 
-Previous: [Troubleshooting](14-troubleshooting.md) | [Documentation home](README.md)
+Previous: [Troubleshooting](14-troubleshooting.md) | [Documentation home](README.md) | Next: [Agent workflow and MCP](16-agent-workflow.md)
 
 > **Nothing in the "Suggestions" section exists today.** These are ideas based on the current code, not promises or plans.
 
 ## Known limitations today
 
-- No login, roles or audit log.
+- No password reset, limit on sign-in attempts, or full audit log.
 - Search compares words. It misses questions that use completely different words from the document.
 - The checks on replies compare words and figures, not meaning.
 - Nobody is notified of an escalation.
-- Replies must be copied and sent by hand.
+- Customers read replies on their ticket. No email is sent.
 - The ticket list has no pages and no text search.
 - A document cannot be edited, and scanned PDFs cannot be read.
 - Model prices are not updated automatically.
@@ -24,7 +24,8 @@ Previous: [Troubleshooting](14-troubleshooting.md) | [Documentation home](README
 
 | Suggestion | Why | Where to start |
 |---|---|---|
-| Login and roles | Needed before use outside a trusted network. Would also prove who approved a reply | A user table, and a FastAPI dependency on all routers |
+| Limit on sign-in attempts | Makes guessing passwords slow | The rate limiter in `app/api/dependencies.py` |
+| Use the signed-in name on reply reviews | Proves who approved a reply | `app/api/replies.py` |
 | Fixed package versions | The same installation every time | `requirements.txt` |
 | Choose a newer default OpenAI model | `gpt-4.1-mini` is due to shut down on January 14, 2027 | `app/core/config.py`, `.env.example` |
 | Test every provider with a real key | Confirms what is now only simulated | The **Test** button, then one analysis and one reply |
@@ -34,8 +35,10 @@ Previous: [Troubleshooting](14-troubleshooting.md) | [Documentation home](README
 
 | Suggestion | Why | Where to start |
 |---|---|---|
-| Neural embeddings | Finds passages by meaning | Implement the `Embedder` interface in `embeddings.py`. Existing passages need new vectors |
-| Vector database or `pgvector` | Faster search in large collections | `KnowledgeRepository.search_corpus`, `HybridRetriever` |
+| A reranking model | Judges the best passages again, so that off-topic questions get none | `HybridRetriever._rank` |
+| A keyword index in the database | BM25 now reads every passage for each search | `KnowledgeRepository.search_corpus` |
+| ChromaDB as a separate server | Several server processes | `app/core/chroma.py` |
+| Cost of embeddings in Usage metrics | Shows the full cost | `gemini_embedder.py`, `tracing.py` |
 | Scoring by an AI model, for example with RAGAS | Judges meaning, not words. Costs AI calls | `evaluation_service.py` |
 | Text recognition for scanned PDFs | More documents become usable | `text_extraction.py` |
 

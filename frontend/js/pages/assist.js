@@ -48,6 +48,7 @@ async function loadReplies(id) {
   $("reply-history").innerHTML = reviewed.map(r => `
     <div class="item">
       ${badge(r.status, r.status === "approved" ? "good" : "bad")}
+      ${r.sent_at ? badge("sent to customer", "good") : ""}
       by ${esc(r.reviewed_by)} <span class="muted">${esc(dateTime(r.reviewed_at))}</span>
       ${r.final_response ? `<div class="reply">${esc(r.final_response)}</div>` : ""}
       ${r.review_note ? `<div class="muted">Note: ${esc(r.review_note)}</div>` : ""}
@@ -108,7 +109,8 @@ function reviewForm(a) {
         </label>
       </div>
       <div class="actions">
-        <button type="submit" value="approve">Approve reply</button>
+        <button type="submit" value="send">Approve and send to customer</button>
+        <button type="submit" value="approve" class="secondary">Approve only</button>
         <button type="submit" value="reject" class="danger">Reject draft</button>
       </div>
     </form>`;
@@ -161,7 +163,8 @@ $("draft-section").addEventListener("submit", async (e) => {
   const id = selectedId;
   const form = e.target;
   const button = e.submitter;
-  const approve = button.value === "approve";
+  const send = button.value === "send";
+  const approve = send || button.value === "approve";
   const data = formData(form);
   if (approve && !data.final_response.trim()) {
     showMessage("page-message", "Write the reply before approving it.", "error");
@@ -169,15 +172,17 @@ $("draft-section").addEventListener("submit", async (e) => {
     return;
   }
   const body = approve
-    ? { agent_name: data.agent_name, final_response: data.final_response }
+    ? { agent_name: data.agent_name, final_response: data.final_response, send_to_customer: send }
     : { agent_name: data.agent_name, note: data.note || null };
   await whileBusy(button, async () => {
     try {
-      await request("POST", `${TICKETS_API}/${id}/replies/${form.dataset.replyId}/${button.value}`, body);
+      await request("POST", `${TICKETS_API}/${id}/replies/${form.dataset.replyId}/${approve ? "approve" : "reject"}`, body);
       if (selectedId !== id) return;
       hideDraft();
-      showMessage("page-message", approve
-        ? "Reply approved. It has not been sent: copy it from the review history and send it to the customer."
+      showMessage("page-message", send
+        ? "Reply approved and sent. The customer can read it on their ticket."
+        : approve
+        ? "Reply approved. It has not been sent: copy it from the review history and send it on the ticket page."
         : "Draft rejected.", "ok");
       await loadReplies(id);
     } catch (err) {

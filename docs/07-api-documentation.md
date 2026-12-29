@@ -8,7 +8,7 @@ Previous: [Functional documentation](06-functional-documentation.md) | [Document
 |---|---|
 | Base URL in development | `http://127.0.0.1:8000` |
 | Format | JSON. Document upload uses `multipart/form-data` |
-| Authentication | **None, on any endpoint.** See [Security](11-security.md) |
+| Authentication | `POST /api/auth/login` returns `access_token`. Send it as `Authorization: Bearer <token>`. All endpoints except login, register and first-admin need it. See [Accounts and roles](#accounts-and-roles) |
 | Interactive pages | `/docs` and `/redoc` |
 | Machine-readable description | `/openapi.json` |
 
@@ -20,6 +20,9 @@ These apply to every endpoint and are not repeated below.
 
 | Status | When | Body |
 |---|---|---|
+| `401` | Not signed in, or the sign-in expired | `{"detail": "Sign in to continue"}` |
+| `403` | Your role may not do this | For example `{"detail": "Only administrators can do this"}` |
+| `404` | It does not exist, or the ticket is not yours to see | `{"detail": "Ticket 999 not found"}` |
 | `422` | A value is missing or invalid | A list of problems, see below |
 | `500` | Database error | `{"detail": "A database error occurred"}` |
 | `500` | Any other unexpected error | `{"detail": "Something went wrong on the server"}` |
@@ -82,6 +85,7 @@ Validation errors have a list. The rejected value is left out on purpose, becaus
 | POST | [`/api/tickets/{ticket_id}/replies/{reply_id}/reject`](#post-apiticketsticket_idrepliesreply_idreject) | Reject a draft |
 | POST | [`/api/knowledge/documents`](#post-apiknowledgedocuments) | Upload a document |
 | GET | [`/api/knowledge/documents`](#get-apiknowledgedocuments) | List documents |
+| PATCH | [`/api/knowledge/documents/{document_id}`](#patch-apiknowledgedocumentsdocument_id) | Update a document |
 | DELETE | [`/api/knowledge/documents/{document_id}`](#delete-apiknowledgedocumentsdocument_id) | Delete a document |
 | POST | [`/api/knowledge/search`](#post-apiknowledgesearch) | Search |
 | GET | [`/api/llm/providers`](#get-apillmproviders) | List providers and their models |
@@ -110,6 +114,29 @@ Validation errors have a list. The rejected value is left out on purpose, becaus
 | GET | [`/api/evaluations/runs`](#get-apievaluationsruns) | List runs |
 | GET | [`/api/evaluations/average`](#get-apievaluationsaverage) | Average of all runs |
 | GET | [`/api/evaluations/runs/{run_id}`](#get-apievaluationsrunsrun_id) | Get one run |
+
+## Accounts and roles
+
+Who may use what is listed in [Security](11-security.md#authentication-and-authorization).
+
+| Endpoint | Role | Purpose |
+|---|---|---|
+| `POST /api/auth/register` | Anyone | Create a customer account. It can never create staff |
+| `POST /api/auth/login` | Anyone | Sign in with `email` and `password`. The optional `portal` (`customer` or `staff`) refuses the other kind of account with `403` |
+| `GET` and `POST /api/auth/first-admin` | Anyone on the computer that runs the app | Whether there is no admin yet, and creating the first one. `403` once there is one |
+| `GET /api/auth/me` | Signed in | Your own account |
+| `POST /api/auth/staff` | Admin | Create an `admin` or `support_agent` account. `is_active: false` makes it inactive |
+| `GET /api/admin/users` | Admin | All accounts. `?role=` filters. `can_manage` tells whether you may change the account |
+| `PATCH /api/admin/users/{id}` | Admin | Change `full_name`, `email`, `password`, `role` or `is_active`. `409` for your own role or access, or an email in use |
+| `DELETE /api/admin/users/{id}` | Admin | Delete an account. Its tickets and messages stay. `409` for your own account |
+| `GET /api/admin/dashboard` | Admin | Ticket statistics, agent workflow statistics (`workflows`), workload of each agent, latest activity |
+| `PUT /api/admin/tickets/{id}/assignment` | Admin | `{"agent_id": 3}` assigns, `{"agent_id": null}` takes back |
+| `GET /api/overview` | Signed in | Average time to the first response, your tickets that need attention, and for staff the AI drafts waiting for review. Covers the same tickets as `GET /api/tickets` |
+| `GET /api/agent/dashboard` | Agent | Your own workload and performance |
+| `POST /api/agent/tickets/{id}/accept` | Agent | Accept a ticket assigned to you. Open becomes In Progress |
+| `GET` and `POST /api/tickets/{id}/messages` | Ticket access | The conversation. Closed tickets refuse new messages with `409` |
+| `GET /api/tickets/{id}/timeline` | Ticket access | What changed and when. Customers see only creation and status changes |
+| `GET` and `POST /api/tickets/{id}/notes` | Staff with ticket access | Internal notes |
 
 ## Tickets
 
@@ -158,7 +185,7 @@ Lists tickets, oldest first. All of them are returned; there are no pages.
 
 ### PATCH /api/tickets/{ticket_id}
 
-Changes only the fields you send. Accepts the fields of [POST /api/tickets](#post-apitickets), and `status`: `Open`, `In Progress`, `Resolved` or `Closed`. Fields set to `null` are ignored.
+Changes only the fields you send. Accepts the fields of [POST /api/tickets](#post-apitickets), and `status`: `Open`, `In Progress`, `Under Review`, `Needs Information`, `Resolved` or `Closed`. Fields set to `null` are ignored.
 
 ```json
 { "status": "In Progress" }
@@ -372,12 +399,13 @@ Lists every draft of the ticket, newest first. **Errors:** `404`.
 
 ### POST /api/tickets/{ticket_id}/replies/{reply_id}/approve
 
-Records the text the agent approved. Nothing is sent.
+Records the text the agent approved. It reaches the customer only with `send_to_customer`, as a message on the ticket from the signed-in person.
 
 | Field | Type | Required | Rules |
 |---|---|---|---|
 | `agent_name` | string | Yes | 1 to 100 characters |
 | `final_response` | string | Yes | 1 to 10,000 characters |
+| `send_to_customer` | boolean | No | Default `false`. `409` on a closed ticket |
 
 ```json
 {
@@ -407,11 +435,52 @@ Records the text the agent approved. Nothing is sent.
 
 **Response `200`:** the draft object. **Errors:** `404`, `409`.
 
+## Agent workflow
+
+For staff who may open the ticket. How it works is in [Agent workflow](16-agent-workflow.md).
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/workflows/tickets/{ticket_id}` | Start a run and wait until it pauses or ends |
+| `POST /api/workflows/tickets/{ticket_id}/stream` | The same as server-sent events: `log` for each step, then `done` or `error` |
+| `GET /api/workflows/{run_id}` | Status, sources, analysis, plan, approvals, log, and the `report` once it is finished |
+| `GET /api/workflows/{run_id}/report` | Only the final report. `409` while the run is not finished |
+| `GET /api/workflows/{run_id}/events` | Only the log: each step with agent, event and time. No prompts or ticket text |
+| `GET /api/workflows/{run_id}/approvals` | Every plan of the run: `pending`, `approved`, `rejected` or `changes_requested`, who decided and when. The `id` is the plan version. `proposed_actions` is only kept for the newest plan |
+| `POST /api/workflows/{run_id}/approvals/{approval_id}` | Decide on that plan: `decision` and `note` as below. `404` if there is no such plan, `409` if it is already decided |
+| `POST /api/workflows/{run_id}/decision` | `decision` is `approve`, `reject` or `request_changes` (needs a `note`). `plan_version` is the version you read; `409` if there is a newer one |
+| `POST /api/workflows/{run_id}/continue` | Continue a run that has `can_continue: true`. `409` if it cannot be continued, or if another request is working on it |
+
+### MCP tool server
+
+For support agents and administrators.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/mcp/tools` | Each tool with `purpose`, `role`, `read_only`, `requires_approval` and `retryable`. It cannot call them |
+| `GET /api/mcp/health` | Connects to the server and lets it read from the support system. Always `200`; `status` is `ok` or `problem` |
+
+`error` in the health answer is a code: `not_configured` (no token in `.env`), `unavailable` (server not running, or
+wrong token), `timeout`, or for example `backend_401` (the server's own account cannot sign in).
+
+### Names in the project specification
+
+The specification suggests names and allows the existing ones. This is how they match:
+
+| Suggested | In this project |
+|---|---|
+| `POST /api/agent-runs` | `POST /api/workflows/tickets/{ticket_id}` |
+| `GET /api/agent-runs/{run_id}` and `/report`, `/events`, `/approvals` | `GET /api/workflows/{run_id}` and the same endings |
+| `POST /api/agent-runs/{run_id}/approvals/{approval_id}` | `POST /api/workflows/{run_id}/approvals/{approval_id}` |
+| `GET /api/mcp/tools`, `GET /api/mcp/health` | The same |
+| `POST` and `GET /api/customer/tickets`, `GET /api/customer/tickets/{id}` | `POST` and `GET /api/tickets`, `GET /api/tickets/{id}`. For a customer they only ever use that customer's own tickets |
+| `GET /api/tickets/{ticket_id}/history` | All runs and internal notes of a ticket |
+
 ## Knowledge base
 
 ### POST /api/knowledge/documents
 
-Uploads one file and makes it searchable. Send `multipart/form-data`:
+Uploads one file and makes it searchable. **Rate limited**, because it calls Gemini. Send `multipart/form-data`:
 
 | Form field | Type | Required | Rules |
 |---|---|---|---|
@@ -434,27 +503,34 @@ curl.exe -X POST http://127.0.0.1:8000/api/knowledge/documents -F "file=@knowled
   "document_type": "Troubleshooting",
   "category": "Billing",
   "chunk_count": 3,
-  "created_at": "2026-12-22T13:00:33.127025"
+  "created_at": "2026-12-22T13:00:33.127025",
+  "updated_at": null
 }
 ```
 
 | Error | When | Example |
 |---|---|---|
+| `409` | A stored document has the same text | `This document is already in the knowledge base, as 'Refund policy'` |
 | `413` | Larger than 5 MB | `The file is larger than 5 MB` |
 | `415` | Other file type | `Unsupported file type '.docx'. Use PDF, TXT or MD.` |
 | `422` | Empty, unreadable, not UTF-8, or password-protected | `No readable text was found in the file` |
+| `502`, `503` | Gemini (`502`) or ChromaDB (`503`) did not answer. Nothing was saved | `The document was not saved. ...` |
 
 ### GET /api/knowledge/documents
 
 **Response `200`:** a list of document objects, as above.
 
+### PATCH /api/knowledge/documents/{document_id}
+
+Changes a document. **Rate limited.** The form fields are the same as for the upload, but all are optional: fields that are not sent stay as they are. With a `file`, the text is replaced. The document keeps its ID. **Response `200`:** the document. **Errors:** `404`, and those of the upload.
+
 ### DELETE /api/knowledge/documents/{document_id}
 
-Deletes the document and its passages. **Response `204`**. **Errors:** `404`.
+Deletes the document, its passages and their vectors. **Response `204`**. **Errors:** `404`, `503`.
 
 ### POST /api/knowledge/search
 
-Searches the documents. **Rate limited.** Uses no AI provider.
+Searches the documents by meaning and by keywords. **Rate limited.** The question is sent to Gemini to get its vector.
 
 | Field | Type | Required | Rules |
 |---|---|---|---|
@@ -462,6 +538,7 @@ Searches the documents. **Rate limited.** Uses no AI provider.
 | `top_k` | integer | No | 1 to 20, default 5 |
 | `category` | string | No | As for upload |
 | `document_type` | string | No | As for upload |
+| `document_id` | integer | No | Search only this document |
 
 ```json
 { "query": "card declined", "top_k": 1 }
@@ -474,6 +551,7 @@ Searches the documents. **Rate limited.** Uses no AI provider.
   "query": "card declined",
   "rewritten_query": "card declin",
   "cache_hit": false,
+  "semantic": true,
   "results": [
     {
       "chunk_id": 14,
@@ -483,17 +561,17 @@ Searches the documents. **Rate limited.** Uses no AI provider.
       "document_type": "Troubleshooting",
       "category": "Billing",
       "chunk_index": 0,
-      "rerank_score": 1.0,
+      "rerank_score": 0.47,
       "coverage": 1.0,
       "keyword_score": 5.6483,
-      "vector_score": 0.3021,
+      "vector_score": 0.7412,
       "excerpt": "# Troubleshooting Guide: Payments and Billing ## Payment fails with \"card declined\" 1. Ask the customer to check that the card number, expiry date, an..."
     }
   ]
 }
 ```
 
-`rerank_score` (0 to 1) decides the order. `coverage` is the share of the question's key words found in the passage. **Errors:** `429`.
+The numbers are only an example. `rerank_score` (0 to 1) is the combined strength. Passages that may be used as a source come first, then the highest score. `vector_score` is the similarity in meaning; it is `0` when the passage is not among the 20 closest. `semantic` is `false` when only keywords could be used. `coverage` is the share of the question's key words found in the passage. **Errors:** `429`.
 
 ## AI providers and models
 
@@ -805,6 +883,38 @@ Calculates what future requests would cost. It sends nothing to an AI.
 
 **Errors:** `422`.
 
+## Support chatbot
+
+### POST /api/chat
+
+Asks the assistant. Every signed-in person can use it, and it only sees what that person may open.
+
+| Field | Type | Required | Rule |
+|---|---|---|---|
+| `message` | string | Yes | 1 to 2000 characters |
+| `history` | list | No | Up to 20 earlier messages: `{"role": "user" or "assistant", "text": "..."}` |
+
+**Response `200`:**
+
+```json
+{
+  "reply": "I prepared a ticket for you. Please check it and confirm.",
+  "sources": [],
+  "proposal": {
+    "action": "create_ticket",
+    "ticket_id": null,
+    "subject": "Card payment declined",
+    "text": "My card payment was declined at checkout.",
+    "status": null
+  }
+}
+```
+
+`proposal` is `null`, or a change that is **not made yet**. `action` is `create_ticket`, `send_message`, `set_status` or
+`add_note`. To make it, call the normal endpoint with the same sign-in.
+
+**Errors:** `401`, `403` for the tool server's account, `422`, `429` too many requests, `502` the AI is not available.
+
 ## Traces, metrics and prompts
 
 ### GET /api/llm/traces
@@ -814,7 +924,7 @@ Lists recorded AI requests, newest first.
 | Query parameter | Type | Default | Description |
 |---|---|---|---|
 | `ticket_id` | integer | - | Only this ticket |
-| `operation` | string | - | `analyze`, `assist`, `evaluation` or `connection_test` |
+| `operation` | string | - | `analyze`, `assist`, `chat`, `workflow`, `evaluation` or `connection_test` |
 | `status` | string | - | `ok`, `answered`, `needs_review`, `insufficient_evidence`, `invalid_output` or `error` |
 | `prompt_version` | string | - | For example `grounded_support@v1` |
 | `limit` | integer | 50 | 1 to 200 |

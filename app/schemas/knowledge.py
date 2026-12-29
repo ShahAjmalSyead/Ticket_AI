@@ -17,3 +17,4 @@ class KnowledgeDocumentResponse(BaseModel):
     category: DocumentCategory
     chunk_count: int
     created_at: datetime
+    updated_at: datetime | None = None

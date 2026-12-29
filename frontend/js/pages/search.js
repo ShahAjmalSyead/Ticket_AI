@@ -4,13 +4,15 @@ import {
 } from "../common.js";
 
 function render(response) {
-  $("rewritten").textContent = `Searched for: ${response.rewritten_query}`;
+  $("rewritten").textContent = response.semantic
+    ? `Searched by meaning, and by these words: ${response.rewritten_query}`
+    : `Search by meaning is not available right now. Searched only by these words: ${response.rewritten_query}`;
   $("search-results").innerHTML = response.results.map((r, i) => `
     <div class="item">
       <strong>${i + 1}. ${esc(r.title)}</strong> ${badge(r.document_type)}
       <div class="muted">${esc(r.filename)} · ${esc(r.category)}</div>
       <div class="excerpt">${esc(r.excerpt)}</div>
-      <div class="muted">match ${r.rerank_score.toFixed(2)} · keyword ${r.keyword_score.toFixed(2)} · vector ${r.vector_score.toFixed(2)}</div>
+      <div class="muted">match ${r.rerank_score.toFixed(2)} · keyword ${r.keyword_score.toFixed(2)} · meaning ${r.vector_score.toFixed(2)}</div>
     </div>`).join("");
   $("results-section").hidden = false;
 }

@@ -6,7 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import enforce_rate_limit, get_cache_dependency, get_embedder
+from app.api.access import get_current_user, require_admin, require_staff_ticket, require_ticket_access
+from app.api.dependencies import enforce_rate_limit, get_retriever
 from app.api.replies import get_reply_review_service
 from app.core.config import settings
 from app.core.database import get_db
@@ -18,16 +19,22 @@ from app.core.exceptions import (
     TicketNotFoundError,
 )
 from app.integrations.base import AIProvider
+from app.models.ticket import Ticket
+from app.models.user import User
 from app.integrations.factory import build_provider, wrap_with_resilience
-from app.repositories.knowledge_repository import KnowledgeRepository
 from app.repositories.llm_config_repository import LLMConfigRepository
 from app.repositories.ticket_repository import TicketRepository
 from app.repositories.trace_repository import TraceRepository
 from app.schemas.assist import AssistRequest, AssistResponse
-from app.schemas.ticket import TicketCreate, TicketEscalation, TicketResponse, TicketUpdate
+from app.schemas.ticket import (
+    CustomerTicketCreate,
+    CustomerTicketResponse,
+    TicketCreate,
+    TicketEscalation,
+    TicketResponse,
+    TicketUpdate,
+)
 from app.services.analysis_service import AnalysisService
-from app.services.cache import CacheBackend
-from app.services.embeddings import Embedder
 from app.services.grounded_assist_service import GroundedAssistService
 from app.services.llm_config_service import LLMConfigService
 from app.services.pricing import load_pricing
@@ -63,46 +70,82 @@ def get_ai_provider(db: Session = Depends(get_db)) -> AIProvider:
         raise HTTPException(status_code=502, detail=str(exc))
 
 
-@router.post("", response_model=TicketResponse, status_code=status.HTTP_201_CREATED)
-def create_ticket(data: TicketCreate, service: TicketService = Depends(get_ticket_service)):
-    return service.create_ticket(data)
+def _view(user: User, ticket) -> TicketResponse | CustomerTicketResponse:
+    """Staff see the full ticket. Customers see only the parts meant for them."""
+    if user.is_staff:
+        return TicketResponse.model_validate(ticket)
+    return CustomerTicketResponse.model_validate(ticket)
 
 
-@router.get("", response_model=list[TicketResponse])
-def list_tickets(escalated: bool | None = None, service: TicketService = Depends(get_ticket_service)):
-    """Every ticket. escalated=true lists only those waiting for a person."""
-    return service.list_tickets(escalated)
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_ticket(
+    data: TicketCreate | CustomerTicketCreate,
+    user: User = Depends(get_current_user),
+    service: TicketService = Depends(get_ticket_service),
+):
+    """Open a ticket.
+
+    A customer's ticket always uses the name and email of their own account, whatever the request
+    contains, and is linked to their user ID. Staff must give the customer's name and email.
+    A ticket recorded by a support agent is assigned to that agent.
+    """
+    if not user.is_staff:
+        account_data = TicketCreate(
+            customer_name=user.full_name,
+            customer_email=user.email,
+            subject=data.subject,
+            description=data.description,
+        )
+        return _view(user, service.create_ticket(account_data, owner_id=user.id, actor=user))
+    if not isinstance(data, TicketCreate):
+        raise HTTPException(
+            status_code=422,
+            detail="Staff must give the customer's name and email",
+        )
+    return _view(user, service.create_ticket(data, actor=user))
 
 
-@router.get("/{ticket_id}", response_model=TicketResponse)
-def get_ticket(ticket_id: int, service: TicketService = Depends(get_ticket_service)):
-    try:
-        return service.get_ticket(ticket_id)
-    except TicketNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
+@router.get("")
+def list_tickets(
+    escalated: bool | None = None,
+    user: User = Depends(get_current_user),
+    service: TicketService = Depends(get_ticket_service),
+):
+    """Admins: every ticket. Agents: those assigned to them. Customers: only their own.
+
+    escalated=true lists only those waiting for a person.
+    """
+    return [_view(user, t) for t in service.list_for(user, escalated)]
 
 
-@router.patch("/{ticket_id}", response_model=TicketResponse)
+@router.get("/{ticket_id}")
+def get_ticket(user: User = Depends(get_current_user), ticket: Ticket = Depends(require_ticket_access)):
+    return _view(user, ticket)
+
+
+@router.patch("/{ticket_id}", response_model=TicketResponse, dependencies=[Depends(require_staff_ticket)])
 def update_ticket(
     ticket_id: int,
     data: TicketUpdate,
+    user: User = Depends(get_current_user),
     service: TicketService = Depends(get_ticket_service),
 ):
     try:
-        return service.update_ticket(ticket_id, data)
+        return service.update_ticket(ticket_id, data, user)
     except TicketNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
 
-@router.delete("/{ticket_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{ticket_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_admin)])
 def delete_ticket(ticket_id: int, service: TicketService = Depends(get_ticket_service)):
+    """Admins only. Its messages, notes, replies and history are deleted too."""
     try:
         service.delete_ticket(ticket_id)
     except TicketNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
 
-@router.post("/{ticket_id}/escalation", response_model=TicketResponse)
+@router.post("/{ticket_id}/escalation", response_model=TicketResponse, dependencies=[Depends(require_staff_ticket)])
 def escalate_ticket(
     ticket_id: int, data: TicketEscalation, service: TicketService = Depends(get_ticket_service)
 ):
@@ -113,7 +156,7 @@ def escalate_ticket(
         raise HTTPException(status_code=404, detail=str(exc))
 
 
-@router.delete("/{ticket_id}/escalation", response_model=TicketResponse)
+@router.delete("/{ticket_id}/escalation", response_model=TicketResponse, dependencies=[Depends(require_staff_ticket)])
 def resolve_escalation(ticket_id: int, service: TicketService = Depends(get_ticket_service)):
     """Record that a person has handled the ticket."""
     try:
@@ -125,18 +168,14 @@ def resolve_escalation(ticket_id: int, service: TicketService = Depends(get_tick
 @router.post(
     "/{ticket_id}/analyze",
     response_model=TicketResponse,
-    dependencies=[Depends(enforce_rate_limit)],
+    dependencies=[Depends(require_staff_ticket), Depends(enforce_rate_limit)],
 )
 def analyze_ticket(
     ticket_id: int,
     db: Session = Depends(get_db),
     provider: AIProvider = Depends(get_ai_provider),
-    cache: CacheBackend = Depends(get_cache_dependency),
-    embedder: Embedder = Depends(get_embedder),
+    retriever: HybridRetriever = Depends(get_retriever),
 ):
-    retriever = HybridRetriever(
-        KnowledgeRepository(db), embedder, cache, cache_ttl_seconds=settings.cache_ttl_seconds
-    )
     service = AnalysisService(
         TicketRepository(db),
         provider,
@@ -155,12 +194,8 @@ def analyze_ticket(
 def get_grounded_assist(
     db: Session = Depends(get_db),
     provider: AIProvider = Depends(get_ai_provider),
-    cache: CacheBackend = Depends(get_cache_dependency),
-    embedder: Embedder = Depends(get_embedder),
+    retriever: HybridRetriever = Depends(get_retriever),
 ) -> GroundedAssistService:
-    retriever = HybridRetriever(
-        KnowledgeRepository(db), embedder, cache, cache_ttl_seconds=settings.cache_ttl_seconds
-    )
     return GroundedAssistService(
         retriever,
         provider,
@@ -180,7 +215,7 @@ def _load_ticket_or_404(db: Session, ticket_id: int):
 @router.post(
     "/{ticket_id}/assist",
     response_model=AssistResponse,
-    dependencies=[Depends(enforce_rate_limit)],
+    dependencies=[Depends(require_staff_ticket), Depends(enforce_rate_limit)],
 )
 def assist_ticket(
     ticket_id: int,
@@ -208,7 +243,7 @@ def assist_ticket(
 
 @router.post(
     "/{ticket_id}/assist/stream",
-    dependencies=[Depends(enforce_rate_limit)],
+    dependencies=[Depends(require_staff_ticket), Depends(enforce_rate_limit)],
 )
 def assist_ticket_stream(
     ticket_id: int,
@@ -232,7 +267,7 @@ def assist_ticket_stream(
             yield from draft()
         except Exception as exc:
             logger.error("Streamed reply failed: %s", type(exc).__name__)
-            yield _sse("error", {"detail": "The reply could not be created. Please try again."})
+            yield sse("error", {"detail": "The reply could not be created. Please try again."})
 
     def draft() -> Generator[str, None, None]:
         steps = service.assist_steps(
@@ -244,22 +279,22 @@ def assist_ticket_stream(
         )
         while True:
             try:
-                yield _sse("progress", {"step": next(steps)})
+                yield sse("progress", {"step": next(steps)})
             except StopIteration as finished:
                 result = finished.value
                 break
         result = reviews.save_draft(ticket_id, result)
-        yield _sse("status", {"status": result.status, "citations": len(result.citations)})
+        yield sse("status", {"status": result.status, "citations": len(result.citations)})
         text = result.suggested_response or ""
         for word in text.split(" "):
             if word:
-                yield _sse("token", {"text": word + " "})
-        yield _sse("done", json.loads(result.model_dump_json()))
+                yield sse("token", {"text": word + " "})
+        yield sse("done", json.loads(result.model_dump_json()))
 
     # Without these headers a proxy can hold events back until the reply is complete.
     headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
     return StreamingResponse(events(), media_type="text/event-stream", headers=headers)
 
 
-def _sse(event: str, data: dict) -> str:
+def sse(event: str, data: dict) -> str:
     return f"event: {event}\n" f"data: {json.dumps(data)}\n\n"

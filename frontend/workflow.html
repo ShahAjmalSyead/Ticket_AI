@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent workflow | AI Customer Support Tickets</title>
+  <link rel="stylesheet" href="css/app.css" />
+  <script type="module" src="js/layout.js"></script>
+  <script type="module" src="js/pages/workflow.js"></script>
+</head>
+<body>
+  <header id="sidebar"></header>
+
+  <main>
+    <div class="page-head">
+      <h1>Agent workflow</h1>
+      <p>AI agents research a ticket and propose a plan. Nothing on the ticket changes until you approve it.</p>
+    </div>
+
+    <section>
+      <label style="margin-top:0">Ticket
+        <select id="ticket-select"></select>
+      </label>
+      <p id="ticket-description" class="reply" hidden></p>
+      <div class="actions">
+        <button id="start-btn" type="button" disabled>Start workflow</button>
+        <a class="button" id="ticket-link" hidden>Open ticket</a>
+      </div>
+      <div id="page-message" class="message" role="status"></div>
+    </section>
+
+    <section id="live-section" hidden>
+      <h2>Progress</h2>
+      <p id="live-status" class="muted" role="status"></p>
+      <ul id="live-log" class="timeline"></ul>
+    </section>
+
+    <section id="runs-section" hidden>
+      <h2>Runs on this ticket</h2>
+      <div id="runs"></div>
+    </section>
+
+    <div id="run" hidden></div>
+  </main>
+</body>
+</html>

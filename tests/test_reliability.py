@@ -14,10 +14,10 @@ from app.integrations.resilience import ResilientProvider
 from app.main import app
 from app.repositories.knowledge_repository import KnowledgeRepository
 from app.services.cache import KEY_PREFIX, REDIS_PAUSE_SECONDS, MemoryCache, RedisCache, RedisConnection
-from app.services.embeddings import LocalHashingEmbedder
 from app.services.rate_limit import RedisRateLimiter, SlidingWindowRateLimiter
 from app.services.retrieval import HybridRetriever
 from app.services.text_metrics import source_marks, support_problems
+from evaluation.offline import HashingEmbedder
 from tests.helpers import ScriptedProvider, draft_json
 from tests.test_grounded_assist import NO_ANSWER, PAYMENT_TICKET, ask, make_assist
 from tests.test_phase2_api import create_ticket, load_sample, use_provider
@@ -46,7 +46,7 @@ def redis_server():
 
 
 def retriever(seeded, cache) -> HybridRetriever:
-    return HybridRetriever(KnowledgeRepository(seeded.db), LocalHashingEmbedder(), cache, cache_ttl_seconds=300)
+    return HybridRetriever(KnowledgeRepository(seeded.db), seeded.vectors, HashingEmbedder(), cache, cache_ttl_seconds=300)
 
 
 # ---- Redis cache ----

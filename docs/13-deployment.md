@@ -8,9 +8,10 @@ Previous: [Testing](12-testing.md) | [Documentation home](README.md) | Next: [Tr
 
 ```mermaid
 flowchart LR
-    B["Browser"] -->|HTTPS| P["Reverse proxy<br/>HTTPS and login"] -->|"HTTP, same machine"| U["Uvicorn<br/>API and web pages"]
+    B["Browser"] -->|HTTPS| P["Reverse proxy<br/>HTTPS"] -->|"HTTP, same machine"| U["Uvicorn<br/>API and web pages"]
     U --> D[("PostgreSQL")]
-    U -.-> R[("Redis<br/>if several workers")]
+    U --> C[("ChromaDB<br/>local folder")]
+    U -.-> R[("Redis<br/>optional")]
     U -->|HTTPS| A["AI provider"]
 ```
 
@@ -18,9 +19,9 @@ flowchart LR
 
 - A server with Python 3.12 or newer (tested with 3.14)
 - PostgreSQL
-- Outgoing HTTPS access to your AI provider
-- A reverse proxy, such as nginx, for HTTPS and login
-- Redis, if you run more than one worker process
+- Outgoing HTTPS access to your AI provider, and to Gemini for the search
+- A folder on a local disk for ChromaDB, that survives restarts and new versions
+- A reverse proxy, such as nginx, for HTTPS
 
 ## Build
 
@@ -42,7 +43,8 @@ Set the variables from [Configuration](09-configuration.md), as environment vari
 - Use a database user made for this application, not `postgres`.
 - Create a new `ENCRYPTION_KEY` and store a copy in a safe place, apart from the database backup.
 - Make `.env` readable only for the user that runs the server.
-- Set `REDIS_URL` if you use several workers.
+- Set `CHROMA_PATH` to a folder outside the code, which only the user that runs the server can open.
+- Use a paid Gemini key if the documents are private.
 - Set the [price of each model](10-user-guide.md#ai-providers) to see costs.
 
 ## Database
@@ -61,7 +63,7 @@ To restore into an existing database, replacing its tables:
 pg_restore -U YOUR_USER -d ai_support --clean --if-exists ai_support.dump
 ```
 
-A backup contains customer data, and API keys in encrypted form.
+A backup contains customer data, and API keys in encrypted form. The ChromaDB folder needs no backup: `python scripts/migrate_to_chroma.py` creates it again from PostgreSQL, for the price of embedding all documents once.
 
 ## Backend
 
@@ -71,13 +73,7 @@ Start the server from the project folder, without `--reload`:
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-With several workers:
-
-```bash
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 4
-```
-
-Before the first start, and after each upgrade, start **one** process first and let it finish. Tables are created and upgraded at startup, and several processes should not do that at the same moment.
+**Use one worker process.** ChromaDB is part of the application, and only one process can use its folder. A second worker would still answer, but search only by keywords. One process handles several requests at the same time. If you ever need more, run ChromaDB as a separate server and connect to it in `app/core/chroma.py`.
 
 Example of a systemd service on Linux (not part of the project):
 
@@ -102,7 +98,7 @@ The backend serves the pages at `/`. They call the API at the same address, so h
 
 ## Protect access
 
-The application has no login. **Do not open it to the internet without one.** This nginx example (not part of the project) adds HTTPS and a password:
+Users sign in to the application, so passwords cross the network. **Do not open it to the internet without HTTPS**, and set `SECRET_KEY` in `.env`. This nginx example (not part of the project) adds HTTPS. Do not add `auth_basic`: it uses the same header as the application's own sign-in, which would stop working.
 
 ```nginx
 server {
@@ -110,9 +106,6 @@ server {
     server_name support.example.com;
     ssl_certificate     /etc/ssl/support.crt;
     ssl_certificate_key /etc/ssl/support.key;
-
-    auth_basic           "Support team";
-    auth_basic_user_file /etc/nginx/support.htpasswd;
 
     client_max_body_size 6m;      # uploads can be 5 MB
 
@@ -133,19 +126,20 @@ server {
 
 | Topic | Note |
 |---|---|
-| Health check | There is no health endpoint. `GET /api/llm/prompts` checks the server only. `GET /api/knowledge/documents` also uses the database |
+| Health check | There is no health endpoint. `GET /login.html` checks the server only |
 | Logs | Written to the console. Collect them with your service manager |
 | Growth | Traces, drafts and evaluation runs are never removed automatically |
 | Large lists | `GET /api/tickets` returns every ticket, and usage metrics read every trace. Both slow down as data grows |
-| Knowledge base size | Each uncached search reads every matching passage. Meant for up to a few thousand; not load-tested |
-| AI cost | Set a spending limit in your AI provider account |
+| Knowledge base size | Each uncached search reads every matching passage for the keyword part. Meant for up to a few thousand; not load-tested |
+| AI cost | Set a spending limit in your AI provider account. The cost of embeddings is not shown under Usage metrics |
 
 ## Upgrade
 
 1. Back up the database.
 2. Stop the server.
 3. Get the new code and install the packages.
-4. Start one process and check that it runs.
-5. Open **AI providers** and press **Test**.
+4. If the vectors changed, run `python scripts/migrate_to_chroma.py`. The server logs a warning when passages have no vector.
+5. Start the server and check that it runs.
+6. Open **AI providers** and press **Test**.
 
 There is no automatic way back. To return to an older version, restore the backup.

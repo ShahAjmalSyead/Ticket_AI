@@ -60,14 +60,14 @@ def test_unknown_tool_name_is_rejected(repo):
 # ---- search_knowledge ----
 
 from app.repositories.knowledge_repository import KnowledgeRepository  # noqa: E402
-from app.services.embeddings import LocalHashingEmbedder  # noqa: E402
+from evaluation.offline import HashingEmbedder  # noqa: E402
 from app.services.retrieval import HybridRetriever  # noqa: E402
 
 
 @pytest.fixture
 def kb_executor(seeded):
     retriever = HybridRetriever(
-        KnowledgeRepository(seeded.db), LocalHashingEmbedder(), seeded.cache, cache_ttl_seconds=300
+        KnowledgeRepository(seeded.db), seeded.vectors, HashingEmbedder(), seeded.cache, cache_ttl_seconds=300
     )
     return SupportToolExecutor(TicketRepository(seeded.db), retriever)
 

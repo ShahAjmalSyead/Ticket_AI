@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
+from app.models.activity import TicketMessage
 from app.models.reply import ReplyDraft
 
 
@@ -34,16 +35,20 @@ class ReplyRepository:
             .all()
         )
 
-    def review(self, reply: ReplyDraft, **changes) -> bool:
+    def review(self, reply: ReplyDraft, message: TicketMessage | None = None, **changes) -> bool:
         """Record a decision, only if the draft is still pending.
 
         The check and the change are one UPDATE, so two agents cannot both review a draft.
+        The message to the customer, if any, is saved together with it: both happen or neither does.
         """
+        now = datetime.now(timezone.utc)
         updated = (
             self.db.query(ReplyDraft)
             .filter_by(id=reply.id, status="pending")
-            .update({**changes, "reviewed_at": datetime.now(timezone.utc)})
+            .update({**changes, "reviewed_at": now, "sent_at": now if message else None})
         )
+        if updated and message is not None:
+            self.db.add(message)
         self.db.commit()
         self.db.refresh(reply)
         return updated == 1

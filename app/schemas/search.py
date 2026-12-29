@@ -12,6 +12,7 @@ class SearchRequest(BaseModel):
     top_k: int = Field(default=5, ge=1, le=20)
     category: Category | None = None
     document_type: DocumentType | None = None
+    document_id: int | None = None
 
 
 class SearchResult(BaseModel):
@@ -33,4 +34,6 @@ class SearchResponse(BaseModel):
     query: str
     rewritten_query: str
     cache_hit: bool
+    # False when Gemini or ChromaDB did not answer, so only keywords were used.
+    semantic: bool
     results: list[SearchResult]

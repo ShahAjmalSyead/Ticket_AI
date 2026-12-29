@@ -1,8 +1,9 @@
 from app.repositories.knowledge_repository import KnowledgeRepository
 from app.services.cache import MemoryCache
-from app.services.embeddings import LocalHashingEmbedder, cosine_similarity, embed_in_batches
+from app.services.embeddings import embed_in_batches
 from app.services.retrieval import QUERY_EXPANSIONS, HybridRetriever, bm25_scores, rewrite_query
 from app.services.text_processing import stem, tokenize
+from evaluation.offline import HashingEmbedder
 
 
 def test_tokenizer_drops_stopwords_and_matches_word_forms():
@@ -45,28 +46,18 @@ def test_bm25_ranks_the_document_with_the_term_higher():
     assert scores[2] > scores[0] > 0
 
 
-def test_cosine_similarity_of_identical_and_unrelated_text():
-    embedder = LocalHashingEmbedder()
-    same, other = embedder.embed(["card payment declined", "card payment declined"])[0], embedder.embed(
-        ["cat poem birthday"]
-    )[0]
-
-    assert round(cosine_similarity(same, same), 6) == 1.0
-    assert cosine_similarity(same, other) < 0.2
-
-
 def test_embed_in_batches_respects_batch_size():
-    class CountingEmbedder(LocalHashingEmbedder):
+    class CountingEmbedder(HashingEmbedder):
         def __init__(self):
             super().__init__()
             self.batches = []
 
-        def embed(self, texts):
+        def embed_documents(self, title, texts):
             self.batches.append(len(texts))
-            return super().embed(texts)
+            return super().embed_documents(title, texts)
 
     embedder = CountingEmbedder()
-    vectors = embed_in_batches(embedder, ["a", "b", "c", "d", "e"], batch_size=2)
+    vectors = embed_in_batches(embedder, "Title", ["a", "b", "c", "d", "e"], batch_size=2)
 
     assert embedder.batches == [2, 2, 1]
     assert len(vectors) == 5
@@ -75,7 +66,8 @@ def test_embed_in_batches_respects_batch_size():
 def make_retriever(seeded, cache=None):
     return HybridRetriever(
         KnowledgeRepository(seeded.db),
-        LocalHashingEmbedder(),
+        seeded.vectors,
+        HashingEmbedder(),
         cache or seeded.cache,
         cache_ttl_seconds=300,
     )

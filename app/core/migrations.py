@@ -1,6 +1,7 @@
 from sqlalchemy import Engine, inspect, text
 
 from app.core.database import Base
+from app.models.knowledge import text_fingerprint
 from app.models.llm_config import BUILTIN_PROVIDERS, LLMProvider
 
 CONFIGS = "llm_provider_configs"
@@ -9,6 +10,7 @@ CONFIGS = "llm_provider_configs"
 def init_database(engine: Engine) -> None:
     """Create missing tables, then upgrade older ones. Safe to run on every start."""
     Base.metadata.create_all(bind=engine)
+    _upgrade_ticket_statuses(engine)
     _upgrade_llm_configs(engine)
     _upgrade_builtin_providers(engine)
     # Columns that older traces and tickets do not have stay empty for them.
@@ -24,8 +26,71 @@ def init_database(engine: Engine) -> None:
         },
     )
     _add_columns(
-        engine, "tickets", {"escalated_at": "TIMESTAMP WITH TIME ZONE", "escalation_reason": "VARCHAR(500)"}
+        engine,
+        "tickets",
+        {
+            "escalated_at": "TIMESTAMP WITH TIME ZONE",
+            "escalation_reason": "VARCHAR(500)",
+            "owner_id": "INTEGER",
+            "assigned_to_id": "INTEGER REFERENCES users (id) ON DELETE SET NULL",
+            "assigned_at": "TIMESTAMP WITH TIME ZONE",
+            "accepted_at": "TIMESTAMP WITH TIME ZONE",
+            "resolved_at": "TIMESTAMP WITH TIME ZONE",
+        },
     )
+    _add_columns(engine, "reply_drafts", {"sent_at": "TIMESTAMP WITH TIME ZONE"})
+    _add_columns(
+        engine,
+        "workflow_runs",
+        {
+            "finished_at": "TIMESTAMP WITH TIME ZONE",
+            "busy_until": "TIMESTAMP WITH TIME ZONE",
+            "recovery_log": "JSON",
+            "stats": "JSON",
+        },
+    )
+    _add_columns(engine, "users", {"is_service": "BOOLEAN NOT NULL DEFAULT FALSE"})
+    _add_columns(
+        engine,
+        "knowledge_documents",
+        {"content_hash": "VARCHAR(64)", "updated_at": "TIMESTAMP WITH TIME ZONE"},
+    )
+    _fill_document_fingerprints(engine)
+    with engine.begin() as connection:  # create_all makes these indexes only for a new table
+        connection.execute(
+            text("CREATE INDEX IF NOT EXISTS ix_knowledge_documents_content_hash ON knowledge_documents (content_hash)")
+        )
+        connection.execute(
+            text("CREATE INDEX IF NOT EXISTS ix_tickets_assigned_to_id ON tickets (assigned_to_id)")
+        )
+
+
+def _fill_document_fingerprints(engine: Engine) -> None:
+    """Older documents have no fingerprint yet. It is made from their saved chunks."""
+    with engine.begin() as connection:
+        missing = connection.scalars(text("SELECT id FROM knowledge_documents WHERE content_hash IS NULL")).all()
+        for document_id in missing:
+            chunks = connection.scalars(
+                text("SELECT content FROM knowledge_chunks WHERE document_id = :id ORDER BY chunk_index"),
+                {"id": document_id},
+            ).all()
+            connection.execute(
+                text("UPDATE knowledge_documents SET content_hash = :hash WHERE id = :id"),
+                {"hash": text_fingerprint(list(chunks)), "id": document_id},
+            )
+
+
+# Ticket statuses added after the first release, with the names the database stores them under.
+NEW_TICKET_STATUSES = ["UNDER_REVIEW", "NEEDS_INFORMATION"]
+
+
+def _upgrade_ticket_statuses(engine: Engine) -> None:
+    """Add the new statuses to the database's status type. PostgreSQL only; SQLite stores plain text."""
+    if engine.dialect.name != "postgresql":
+        return
+    with engine.begin() as connection:
+        for name in NEW_TICKET_STATUSES:
+            connection.execute(text(f"ALTER TYPE ticketstatus ADD VALUE IF NOT EXISTS '{name}'"))
 
 
 def _upgrade_llm_configs(engine: Engine) -> None:

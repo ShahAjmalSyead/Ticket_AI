@@ -11,6 +11,7 @@ Complete documentation of the **AI-Powered Customer Support Copilot**. For a sho
 | Install it | [Installation and setup](04-installation-and-setup.md) |
 | Fix a problem | [Troubleshooting](14-troubleshooting.md) |
 | Change or extend the code | [System architecture](02-system-architecture.md), then [Project structure](05-project-structure.md) |
+| Understand or demonstrate the AI agents | [Agent workflow and MCP](16-agent-workflow.md), then [the eight scenarios](12-testing.md#the-eight-agent-workflow-scenarios) |
 | Connect another program | [API documentation](07-api-documentation.md) |
 | Run it for a team | [Security](11-security.md), then [Deployment](13-deployment.md) |
 
@@ -24,7 +25,7 @@ Complete documentation of the **AI-Powered Customer Support Copilot**. For a sho
 | 4 | [Installation and setup](04-installation-and-setup.md) | From an empty computer to a running application |
 | 5 | [Project structure](05-project-structure.md) | Folders and files |
 | 6 | [Functional documentation](06-functional-documentation.md) | How each feature works |
-| 7 | [API documentation](07-api-documentation.md) | All 43 endpoints with examples |
+| 7 | [API documentation](07-api-documentation.md) | All endpoints with examples |
 | 8 | [Database documentation](08-database-documentation.md) | Tables, relationships, ER diagram |
 | 9 | [Configuration](09-configuration.md) | All environment variables |
 | 10 | [User guide](10-user-guide.md) | Step-by-step use, with screenshots |
@@ -33,6 +34,7 @@ Complete documentation of the **AI-Powered Customer Support Copilot**. For a sho
 | 13 | [Deployment](13-deployment.md) | Running it on a server |
 | 14 | [Troubleshooting and FAQ](14-troubleshooting.md) | Common problems and solutions |
 | 15 | [Future improvements](15-future-improvements.md) | Known limitations and ideas |
+| 16 | [Agent workflow and MCP](16-agent-workflow.md) | The agents, approvals, tools, failures and recovery |
 
 [`Project_Explanation.pdf`](Project_Explanation.pdf) is an older introduction to Phase 1.
 
@@ -43,7 +45,8 @@ Complete documentation of the **AI-Powered Customer Support Copilot**. For a sho
 | Ticket | One customer problem |
 | Knowledge base | The uploaded company documents |
 | Passage or chunk | A part of a document, up to 800 characters |
-| Embedding or vector | Numbers that represent a passage, used for search |
+| Embedding or vector | Numbers that represent the meaning of a passage or question, used for search |
+| ChromaDB | The vector database: it stores the embeddings and finds the closest ones |
 | Grounded reply | A reply based only on company documents, with citations |
 | Escalation | Handing a ticket to a person |
 | Provider | A company or service that offers AI models |
